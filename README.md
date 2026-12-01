@@ -1924,3 +1924,12 @@ Une commande n'entre dans « Commandes à encaisser » (Caisse) qu'une fois pass
 - Identifiants anti-doublon des formulaires : localStorage (survivent à la fermeture de l'appli), renouvelés après succès ou au bout de 12 h.
 - Serveur (/api/visites) : (1) même vente refaite sous de nouveaux identifiants par le même commercial pour le même client dans les 15 minutes = renvoyée, pas recréée ; (2) même boutique recensée deux fois par le même commercial (même nom, même ville, téléphones compatibles) dans les 48 h = fiche réutilisée ; (3) deux envois simultanés du même identifiant : le second attend et renvoie le premier au lieu d'une erreur.
 - Détection des doublons existants : voir les requêtes SQL fournies à la livraison.
+
+## Prix modifiable à la vente, client existant (1er décembre 2026)
+- Lors d'un réassort (terrain) ou d'une nouvelle commande (bureau) chez un client EXISTANT, le superviseur et l'admin peuvent fixer un prix du carton par produit (HYPO, HTC), sans limite. Le commercial ne voit pas le bloc ; le serveur refuse (403) un `prixVente` venant d'un commercial.
+- Case « garder pour les prochaines commandes » : décochée = cette vente seulement ; cochée = le prix devient le prix négocié du client (remplace son prix fixe et supprime ses paliers pour ce produit).
+- Priorité : prix fixé à la vente (forfait sur toute la quantité) > palier client > prix fixe client > grille générale > prix par type de boutique > prix de base.
+- Interdit pour client divers et nouveau point de vente. Trace au journal : `PRIX_VENTE_MODIFIE`.
+- Changement de comportement : la modification (PUT) d'une commande conserve désormais le prix déjà appliqué à chaque ligne si il diffère du tarif actuel ; seule la quantité est recalculée.
+- Aucun changement de base de données.
+- Fichiers : lib/validations/prix-vente.ts, lib/services/prix-client.ts, lib/utils/tarifs.ts, components/PrixVenteEditeur.tsx, app/api/visites, app/api/commandes.

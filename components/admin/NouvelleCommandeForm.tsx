@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BadgePercent, Crosshair, Search, UserPlus, Users, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/client/apiFetch";
+import { PrixVenteEditeur, payloadPrixVente, surchargesDepuis, type ValeursPrixVente } from "@/components/PrixVenteEditeur";
 import { PrixClientEditeur, erreurPrix, etatVide, payloadPrix, versTarifs, nbProduitsNegocies, type EtatPrix } from "@/components/admin/PrixClientEditeur";
 import { preparerCommande, type ProduitForm, type QuantitesParCode } from "@/lib/utils/commande-terrain";
-import type { PalierTarif, PrixClientTarif, PrixTypeTarif } from "@/lib/utils/tarifs";
+import { appliquerSurcharges, prixUnitaires, type PalierTarif, type PrixClientTarif, type PrixTypeTarif } from "@/lib/utils/tarifs";
 import { BlocPaiement, QuantitesProduit, QuantitesDetail, CaseVenteDetail, ChampEchantillon, payloadEchantillons, type EchantillonsSaisis, type ModePaiementTerrain } from "@/components/commercial/form-ui";
 import { formatFcfa } from "@/lib/utils/format";
 import { trierProduits } from "@/lib/utils/produits-ordre";
@@ -175,10 +176,29 @@ export function NouvelleCommandeForm({
   const [prixSaisis, setPrixSaisis] = useState<EtatPrix>(() => etatVide(produitsRecus));
   const produitsPrix = useMemo(() => produits.map((p) => ({ id: p.id, code: p.code, prixCarton: p.prixCarton })), [produits]);
   const prixNouveau = useMemo(() => (mode === "NOUVEAU" ? versTarifs(produitsPrix, prixSaisis) : null), [mode, produitsPrix, prixSaisis]);
-  const prixNegocies = mode === "NOUVEAU" ? prixNouveau : negocie && negocie.id === choisiId ? negocie : null;
-  const aPrixNegocies = !!prixNegocies && (prixNegocies.prixClient.length > 0 || prixNegocies.paliersClient.length > 0);
+  const prixHabituels = mode === "NOUVEAU" ? prixNouveau : negocie && negocie.id === choisiId ? negocie : null;
+  // Prix du carton modifié pour CETTE vente (client existant) ; « garder » = aussi pour les prochaines commandes.
+  const [prixVenteSaisis, setPrixVenteSaisis] = useState<ValeursPrixVente>({});
+  const [garderPrix, setGarderPrix] = useState(false);
+  useEffect(() => {
+    setPrixVenteSaisis({});
+    setGarderPrix(false);
+  }, [choisiId]);
+  const surcharges = !modif && mode === "EXISTANT" && choisiId ? surchargesDepuis(prixVenteSaisis) : [];
+  const prixNegocies = useMemo(
+    () => (surcharges.length ? appliquerSurcharges(prixHabituels ?? {}, surcharges) : prixHabituels),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prixHabituels, JSON.stringify(surcharges)]
+  );
+  const aPrixNegocies = !!prixNegocies && ((prixNegocies.prixClient?.length ?? 0) > 0 || (prixNegocies.paliersClient?.length ?? 0) > 0);
 
   const typeEffectif = mode === "DIVERS" ? null : mode === "EXISTANT" ? choisi?.typeId ?? null : typeId || null;
+  const lignesPrixVente = produits.map((p) => ({
+    id: p.id,
+    code: p.code,
+    libelle: p.nom || p.code,
+    prixActuel: prixUnitaires(p, { typeId: typeEffectif, prixParType, paliers, prixClient: prixHabituels?.prixClient, paliersClient: prixHabituels?.paliersClient, cartons: quantites[p.code]?.cartons ?? 0 }).carton,
+  }));
   const commande = useMemo(
     () => preparerCommande(produits, quantites, { typeId: typeEffectif, prixParType, paliers, prixClient: prixNegocies?.prixClient, paliersClient: prixNegocies?.paliersClient }, detailActif ? quantitesDetail : undefined, remiseActive),
     [produits, quantites, typeEffectif, prixParType, paliers, prixNegocies, detailActif, quantitesDetail, remiseActive]
@@ -236,6 +256,7 @@ export function NouvelleCommandeForm({
                   ...(gps ? { latitude: gps.lat, longitude: gps.lng, precisionGps: Math.round(gps.precision * 100) / 100 } : {}),
                 },
               }),
+          ...(surcharges.length > 0 && !soloDetail ? payloadPrixVente(prixVenteSaisis, garderPrix) : {}),
           ...(!modif && !soloDetail && mode === "NOUVEAU" && payloadPrix(produitsPrix, prixSaisis) ? { prixNegocies: payloadPrix(produitsPrix, prixSaisis) } : {}),
           commercialId: commercialId && commercialId !== "BUREAU" ? commercialId : undefined,
           lignes: commande.lignes.map((l) => ({
@@ -470,6 +491,11 @@ export function NouvelleCommandeForm({
               />
             ))}
           </div>
+          {!modif && mode === "EXISTANT" && choisi && (
+            <div className="mt-4">
+              <PrixVenteEditeur lignes={lignesPrixVente} valeurs={prixVenteSaisis} onChange={setPrixVenteSaisis} garder={garderPrix} onGarder={setGarderPrix} />
+            </div>
+          )}
           <div className="mt-4 space-y-3">
             <CaseVenteDetail actif={detailActif} onChange={setDetailActif} />
             {detailActif && peutAntidater && !modif && remiseBureauPct > 0 && (

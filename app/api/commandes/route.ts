@@ -11,8 +11,9 @@ import { getRemiseBureauPct } from "@/lib/services/remise-bureau";
 import { calculerLignesCommande, ErreurCalcul } from "@/lib/services/commande-calcul";
 import { enregistrerEchantillons } from "@/lib/services/echantillons";
 import { echantillonsSchema } from "@/lib/validations/visite";
-import { chargerPrixClient, enregistrerPrixClient, prixClientSchema, verifierPrixClient } from "@/lib/services/prix-client";
-import { avecJournal } from "@/lib/services/journal";
+import { chargerPrixClientAvecSurcharges, enregistrerPrixClient, memoriserSurcharges, prixClientSchema, surchargesValides, verifierPrixClient } from "@/lib/services/prix-client";
+import { prixVenteSchema } from "@/lib/validations/prix-vente";
+import { avecJournal, journaliser } from "@/lib/services/journal";
 
 export const runtime = "nodejs";
 
@@ -62,6 +63,8 @@ const schema = z
       .optional(),
     /** Prix négociés du NOUVEAU client, fixés dès son recensement : valables dès cette première commande. */
     prixNegocies: prixClientSchema.optional(),
+    /** Prix du carton modifié pour CETTE vente (client existant) ; `garder` = aussi pour les suivantes. */
+    prixVente: prixVenteSchema.optional(),
     /** Achat par un « client divers » : aucun client créé. */
     clientDivers: z.boolean().optional(),
     lieuDivers: z.object({ villeId: z.string().uuid(), quartierNom: z.string().trim().max(120).optional() }).optional(),
@@ -112,6 +115,14 @@ async function POST_(req: NextRequest) {
     const tarifBureau = !!d.tarifBureau && (session.role === "ADMIN" || session.role === "SUPER_ADMIN");
     const remiseBureauPct = tarifBureau ? await getRemiseBureauPct() : 0;
 
+    const surcharges = d.prixVente?.surcharges ?? [];
+    if (surcharges.length > 0) {
+      if (!d.pointVenteId) return NextResponse.json({ error: "Le prix ne se modifie que pour un client existant." }, { status: 400 });
+      if (!surchargesValides(surcharges)) return NextResponse.json({ error: "Un produit ne peut avoir qu'un seul prix." }, { status: 400 });
+      if ((await prisma.produit.count({ where: { id: { in: surcharges.map((x) => x.produitId) } } })) !== surcharges.length) {
+        return NextResponse.json({ error: "Produit inconnu." }, { status: 400 });
+      }
+    }
     if (d.prixNegocies) {
       if (!d.nouveauPointVente) return NextResponse.json({ error: "Les prix négociés se fixent à la création du client ; pour un client existant, utilisez sa fiche." }, { status: 400 });
       const erreurPrix = verifierPrixClient(d.prixNegocies);
@@ -183,7 +194,8 @@ async function POST_(req: NextRequest) {
       if (!pointVenteId && !lignesUtiles.every((l) => l.detail)) throw new ErreurMetier("Point de vente manquant.", 400);
 
       // Prix négociés avec ce client (grossiste), s'il en a : prioritaires sur le type de boutique.
-      const negocie = await chargerPrixClient(tx, pointVenteId);
+      const negocie = await chargerPrixClientAvecSurcharges(tx, pointVenteId, surcharges);
+      if (d.prixVente?.garder && surcharges.length > 0 && pointVenteId) await memoriserSurcharges(tx, pointVenteId, surcharges, session.userId);
       const toutes = calculerLignesCommande(lignesUtiles, { produits, prixParType, paliers, typeId, remiseBureauPct, ...negocie });
       // Vente au détail : portée par la facture unique « CLIENT DIVERS » du jour, pas par ce client.
       const lignesDivers = toutes.filter((l) => l.detail);
@@ -235,6 +247,24 @@ async function POST_(req: NextRequest) {
       await noterEchantillons(pointVenteId!, creee.id);
       return creee;
     });
+
+    if (surcharges.length > 0 && d.pointVenteId) {
+      const prods = await prisma.produit.findMany({ where: { id: { in: surcharges.map((x) => x.produitId) } }, select: { id: true, code: true } });
+      const code = new Map(prods.map((p) => [p.id, p.code]));
+      await journaliser({
+        userId: session.userId,
+        userNom: [session.prenom, session.nom].filter(Boolean).join(" ") || "—",
+        role: session.role,
+        action: "PRIX_VENTE_MODIFIE",
+        libelle: "Prix modifié pour une vente",
+        entiteType: "POINT_VENTE",
+        entiteId: d.pointVenteId,
+        resume: `${surcharges.map((x) => `${code.get(x.produitId) ?? "?"} : ${x.prixCarton} FCFA/carton`).join(" · ")}${d.prixVente?.garder ? " · gardé pour les prochaines commandes" : " · cette vente seulement"}`,
+        details: d.prixVente,
+        methode: "POST",
+        chemin: "/api/commandes",
+      });
+    }
 
     return NextResponse.json({ id: commande.id, montantTotal: Number(commande.montantTotal) }, { status: 201 });
   } catch (error) {

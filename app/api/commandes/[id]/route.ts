@@ -8,6 +8,7 @@ import { convertToSachets } from "@/lib/services/produits";
 import { rafraichirAlerteLivraison } from "@/lib/jobs/alertes";
 import { calculerLignesCommande, ErreurCalcul } from "@/lib/services/commande-calcul";
 import { chargerPrixClient } from "@/lib/services/prix-client";
+import { appliquerSurcharges, type SurchargeVente } from "@/lib/utils/tarifs";
 import { avecJournal } from "@/lib/services/journal";
 
 export const runtime = "nodejs";
@@ -252,7 +253,35 @@ async function PUT_(req: NextRequest, { params }: { params: { id: string } }) {
       prisma.palierPrix.findMany(),
     ]);
     const negocie = await chargerPrixClient(prisma, existante.pointVenteId);
-    const lignes = calculerLignesCommande(d.lignes, { produits, prixParType, paliers, typeId: existante.pointVente.typeId, ...negocie });
+    // Prix fixé à la vente (superviseur / admin) : une modification de quantités ne doit pas le faire revenir au tarif du
+    // catalogue. On le repère en recalculant la commande telle qu'elle était : si le prix enregistré diffère du tarif,
+    // c'est qu'il a été choisi à la main, et on le garde pour ce produit.
+    const refCalcul = { produits, prixParType, paliers, typeId: existante.pointVente.typeId };
+    const anciennes = await prisma.commandeLigne.findMany({
+      where: { commandeId: params.id, detail: false },
+      select: { produitId: true, nbSachets: true, nbFilets: true, nbCartons: true, prixCarton: true },
+    });
+    const codeParId = new Map(produits.map((p) => [p.id, p.code]));
+    const fixes: SurchargeVente[] = [];
+    try {
+      const refaites = calculerLignesCommande(
+        anciennes.filter((l) => codeParId.has(l.produitId)).map((l) => ({ produitCode: codeParId.get(l.produitId)!, nbSachets: l.nbSachets, nbFilets: l.nbFilets, nbCartons: Number(l.nbCartons) })),
+        { ...refCalcul, ...negocie }
+      );
+      for (const a of anciennes) {
+        const r = refaites.find((x) => x.produitId === a.produitId && !x.detail);
+        if (r && Math.abs(Number(a.prixCarton) - r.prixCarton) > 0.5 && !fixes.some((f) => f.produitId === a.produitId)) fixes.push({ produitId: a.produitId, prixCarton: Number(a.prixCarton) });
+      }
+    } catch {
+      /* ancien produit inconnu : on retombe sur le calcul normal */
+    }
+    const negocieEffectif = fixes.length
+      ? appliquerSurcharges(
+          { prixClient: negocie.prixClient.map((x) => ({ produitId: x.produitId, prixCarton: Number(x.prixCarton) })), paliersClient: negocie.paliersClient.map((x) => ({ produitId: x.produitId, minCartons: x.minCartons, maxCartons: x.maxCartons, prixCarton: Number(x.prixCarton) })) },
+          fixes
+        )
+      : negocie;
+    const lignes = calculerLignesCommande(d.lignes, { ...refCalcul, ...negocieEffectif });
     if (lignes.length === 0) return NextResponse.json({ error: "Indiquez au moins une quantité." }, { status: 400 });
 
     // Ventes au détail déjà enregistrées à un autre prix (tarif personnel du bureau) : on garde ce prix,

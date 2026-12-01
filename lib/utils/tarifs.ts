@@ -42,6 +42,24 @@ export type PalierTarif = {
 /** Prix du carton négocié avec un client précis. */
 export type PrixClientTarif = { produitId: string; prixCarton: number };
 
+/** Prix du carton fixé À LA VENTE (superviseur / admin) pour un produit : prime sur tout, quelle que soit la quantité. */
+export type SurchargeVente = { produitId: string; prixCarton: number };
+
+/**
+ * Applique les prix fixés à la vente par-dessus les prix négociés du client : pour chaque produit concerné, le prix
+ * fixe remplace le prix du client ET ses paliers (le prix choisi vaut pour toute la quantité de cette vente).
+ */
+export function appliquerSurcharges(
+  base: { prixClient?: PrixClientTarif[]; paliersClient?: PalierTarif[] },
+  surcharges: SurchargeVente[]
+): { prixClient: PrixClientTarif[]; paliersClient: PalierTarif[] } {
+  const ids = new Set(surcharges.map((x) => x.produitId));
+  return {
+    prixClient: [...(base.prixClient ?? []).filter((x) => !ids.has(x.produitId)), ...surcharges.map((x) => ({ produitId: x.produitId, prixCarton: x.prixCarton }))],
+    paliersClient: (base.paliersClient ?? []).filter((x) => !ids.has(x.produitId)),
+  };
+}
+
 export type Quantites = { sachets: number; filets: number; cartons: number };
 export type PrixUnitaires = { sachet: number; filet: number; carton: number };
 

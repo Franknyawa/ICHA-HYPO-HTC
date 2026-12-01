@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { prixVenteSchema } from "@/lib/validations/prix-vente";
 
 // Bornes de plausibilité : au-delà, une saisie est forcément une erreur (ou
 // une tentative d'abus) — et dépasserait la capacité des colonnes Int /
@@ -141,6 +142,8 @@ export const createVisiteSchema = z
     photos: z.array(photoSchema).default([]),
     observation: z.string().optional(),
     echantillons: echantillonsSchema.optional(),
+    /** Prix du carton modifié à la vente (superviseur / admin uniquement ; contrôlé côté serveur). */
+    prixVente: prixVenteSchema.optional(),
   })
   .merge(gpsSchema)
   .refine((data) => data.pointVenteId || data.nouveauPointVente || (data.clientDivers && data.vente), {

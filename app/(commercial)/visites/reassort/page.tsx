@@ -15,7 +15,8 @@ import { genererBonCommandePdf, referenceBonCommande } from "@/lib/utils/bon-com
 import { BlocIndecis, ETAT_INDECIS_INITIAL, payloadIndecis, type EtatIndecis } from "@/components/commercial/BlocIndecis";
 import { lignesDocument, numeroBonCommande } from "@/lib/utils/documents";
 import { preparerCommande, type ProduitForm, type QuantitesParCode } from "@/lib/utils/commande-terrain";
-import type { PalierTarif, PrixClientTarif, PrixTypeTarif } from "@/lib/utils/tarifs";
+import { appliquerSurcharges, prixUnitaires, type PalierTarif, type PrixClientTarif, type PrixTypeTarif } from "@/lib/utils/tarifs";
+import { PrixVenteEditeur, payloadPrixVente, peutModifierPrixVente, surchargesDepuis, type ValeursPrixVente } from "@/components/PrixVenteEditeur";
 import {
   EnTeteFormulaire,
   FOND_PAGE,
@@ -43,7 +44,10 @@ function ReassortContent() {
 
   const [pointVente, setPointVente] = useState<ResultatRecherche | null>(null);
   const [chargementPrefill, setChargementPrefill] = useState(Boolean(pointVenteIdPrefill));
-  const [session, setSession] = useState<{ nom: string; prenom: string } | null>(null);
+  const [session, setSession] = useState<{ nom: string; prenom: string; role?: string } | null>(null);
+  // Prix du carton modifié à cette vente : réservé au superviseur / admin (contrôlé aussi côté serveur).
+  const [prixSaisis, setPrixSaisis] = useState<ValeursPrixVente>({});
+  const [garderPrix, setGarderPrix] = useState(false);
 
   const [produits, setProduits] = useState<ProduitForm[]>([]);
   const [prixParType, setPrixParType] = useState<PrixTypeTarif[]>([]);
@@ -126,7 +130,16 @@ function ReassortContent() {
 
   // Prix : base → type de boutique du point de vente → grille tarifaire.
   const negocie = pointVente ? prixClients[pointVente.id] : undefined;
-  const ctxPrix = { typeId: pointVente?.typeId ?? null, prixParType, paliers, prixClient: negocie?.prixClient, paliersClient: negocie?.paliersClient };
+  const peutModifierPrix = peutModifierPrixVente(session?.role);
+  const surcharges = peutModifierPrix ? surchargesDepuis(prixSaisis) : [];
+  const ctxHabituel = { typeId: pointVente?.typeId ?? null, prixParType, paliers, prixClient: negocie?.prixClient, paliersClient: negocie?.paliersClient };
+  const ctxPrix = surcharges.length ? { ...ctxHabituel, ...appliquerSurcharges(negocie ?? {}, surcharges) } : ctxHabituel;
+  const lignesPrixVente = produits.map((p) => ({
+    id: p.id,
+    code: p.code,
+    libelle: p.nom || p.code,
+    prixActuel: prixUnitaires(p, { ...ctxHabituel, cartons: quantites[p.code]?.cartons ?? 0 }).carton,
+  }));
   const commande = preparerCommande(produits, quantites, ctxPrix, detailActif ? quantitesDetail : undefined);
   const sousTotauxDetail = preparerCommande(produits, {}, ctxPrix, quantitesDetail).sousTotauxDetail;
   const lignes = commande.lignes;
@@ -166,6 +179,7 @@ function ReassortContent() {
             },
           }
         : {}),
+      ...(surcharges.length > 0 ? payloadPrixVente(prixSaisis, garderPrix) : {}),
       ...payloadIndecis(indecis),
       observation: observation || undefined,
       photos: [],
@@ -329,6 +343,9 @@ function ReassortContent() {
                       />
                     ))}
                   </div>
+                )}
+                {peutModifierPrix && (
+                  <PrixVenteEditeur lignes={lignesPrixVente} valeurs={prixSaisis} onChange={setPrixSaisis} garder={garderPrix} onGarder={setGarderPrix} />
                 )}
                 <Champ label="Date de livraison prévue">
                   <Saisie type="date" value={dateLivraison} onChange={(e) => setDateLivraison(e.target.value)} />

@@ -6,7 +6,8 @@ import { handleApiError } from "@/lib/api-errors";
 import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
 import { createVisiteSchema } from "@/lib/validations/visite";
 import { InsufficientStockError } from "@/lib/services/stock";
-import { appliquerPrixNegocies } from "@/lib/services/prix-client";
+import { appliquerPrixNegocies, memoriserSurcharges, ROLES_PRIX_VENTE, surchargesValides } from "@/lib/services/prix-client";
+import { journaliser } from "@/lib/services/journal";
 import { enregistrerEchantillons } from "@/lib/services/echantillons";
 import { texteLieu } from "@/lib/services/lieu-divers";
 import { ajouterVentesDetail, obtenirClientDivers } from "@/lib/services/client-divers";
@@ -136,10 +137,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Prix du carton modifié à la vente : réservé au superviseur / admin, pour un client existant.
+    const surcharges = input.prixVente?.surcharges ?? [];
+    if (surcharges.length > 0) {
+      if (!ROLES_PRIX_VENTE.includes(session.role)) {
+        return NextResponse.json({ error: "Seuls le superviseur et l'admin peuvent modifier le prix d'une vente." }, { status: 403 });
+      }
+      if (!input.pointVenteId || input.clientDivers) {
+        return NextResponse.json({ error: "Le prix ne se modifie que pour un client existant." }, { status: 400 });
+      }
+      if (!surchargesValides(surcharges)) {
+        return NextResponse.json({ error: "Un produit ne peut avoir qu'un seul prix." }, { status: 400 });
+      }
+    }
+
     // Client avec prix négociés (grossiste) : les prix et montants sont refixés ici, côté serveur.
     if (input.pointVenteId && !input.clientDivers) {
       if (input.vente) {
-        const corrigees = await appliquerPrixNegocies(prisma, input.pointVenteId, input.vente.lignes);
+        const corrigees = await appliquerPrixNegocies(prisma, input.pointVenteId, input.vente.lignes, surcharges);
         if (corrigees) {
           input.vente.lignes = corrigees;
           input.vente.montantTotal = corrigees.reduce((t, l) => t + (l.montant ?? 0), 0);
@@ -148,7 +163,7 @@ export async function POST(req: NextRequest) {
         }
       }
       if (input.commande) {
-        const corrigees = await appliquerPrixNegocies(prisma, input.pointVenteId, input.commande.lignes);
+        const corrigees = await appliquerPrixNegocies(prisma, input.pointVenteId, input.commande.lignes, surcharges);
         if (corrigees) {
           input.commande.lignes = corrigees;
           input.commande.montantTotal = corrigees.reduce((t, l) => t + (l.montant ?? 0), 0);
@@ -273,6 +288,9 @@ export async function POST(req: NextRequest) {
       if (!pointVenteId) {
         throw new Error("Point de vente manquant.");
       }
+
+      // Le prix choisi devient le prix négocié du client pour les prochaines commandes (case cochée par l'admin / superviseur).
+      if (input.prixVente?.garder && surcharges.length > 0) await memoriserSurcharges(tx, pointVenteId, surcharges, session.userId);
 
       // 1 bis. Même vente déjà enregistrée à l'instant (même commercial, même client, mêmes quantités) :
       // c'est un renvoi sous un autre identifiant, pas une nouvelle vente.
@@ -527,6 +545,24 @@ export async function POST(req: NextRequest) {
         maxWait: 10000,
       }
     );
+
+    if (surcharges.length > 0 && input.pointVenteId) {
+      const prods = await prisma.produit.findMany({ where: { id: { in: surcharges.map((x) => x.produitId) } }, select: { id: true, code: true } });
+      const code = new Map(prods.map((p) => [p.id, p.code]));
+      await journaliser({
+        userId: session.userId,
+        userNom: [session.prenom, session.nom].filter(Boolean).join(" ") || "—",
+        role: session.role,
+        action: "PRIX_VENTE_MODIFIE",
+        libelle: "Prix modifié pour une vente",
+        entiteType: "POINT_VENTE",
+        entiteId: input.pointVenteId,
+        resume: `${surcharges.map((x) => `${code.get(x.produitId) ?? "?"} : ${x.prixCarton} FCFA/carton`).join(" · ")}${input.prixVente?.garder ? " · gardé pour les prochaines commandes" : " · cette vente seulement"}`,
+        details: input.prixVente,
+        methode: "POST",
+        chemin: "/api/visites",
+      });
+    }
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

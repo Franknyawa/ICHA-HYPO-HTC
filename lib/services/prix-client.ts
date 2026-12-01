@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { prixVenteSchema, type PrixVenteInput } from "@/lib/validations/prix-vente";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { validerGrille } from "@/lib/utils/tarifs";
+import { appliquerSurcharges, validerGrille, type SurchargeVente } from "@/lib/utils/tarifs";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -46,6 +47,31 @@ export const prixClientSchema = z.object({
     .max(50),
 });
 
+/**
+ * Prix du carton modifié au moment d'une vente (réassort) par un superviseur / admin.
+ * `garder` : le prix devient aussi le prix négocié du client pour les prochaines commandes.
+ */
+export { prixVenteSchema, type PrixVenteInput };
+
+export const ROLES_PRIX_VENTE = ["SUPER_ADMIN", "ADMIN", "SUPERVISEUR"];
+
+/** Produits en double : refusé (deux prix pour un même produit seraient ambigus). */
+export function surchargesValides(s: SurchargeVente[]): boolean {
+  return new Set(s.map((x) => x.produitId)).size === s.length;
+}
+
+/** Le prix choisi devient le prix négocié du client ; ses paliers sur ce produit sont remplacés. */
+export async function memoriserSurcharges(tx: Prisma.TransactionClient, pointVenteId: string, surcharges: SurchargeVente[], userId: string) {
+  for (const s of surcharges) {
+    await tx.prixClient.upsert({
+      where: { pointVenteId_produitId: { pointVenteId, produitId: s.produitId } },
+      create: { pointVenteId, produitId: s.produitId, prixCarton: s.prixCarton, updatedById: userId },
+      update: { prixCarton: s.prixCarton, updatedById: userId },
+    });
+    await tx.palierPrixClient.deleteMany({ where: { pointVenteId, produitId: s.produitId } });
+  }
+}
+
 export type PrixClientInput = z.infer<typeof prixClientSchema>;
 
 /** Message d'erreur si une grille est incohérente, sinon null. */
@@ -90,10 +116,16 @@ type LigneTerrain = {
  * prix en cache sont périmés ne peut donc ni sous-facturer ni sur-facturer. Renvoie null si le client n'a
  * aucun prix négocié (les lignes envoyées par le terrain sont alors conservées telles quelles).
  */
-export async function appliquerPrixNegocies<L extends LigneTerrain>(db: PrismaClient, pointVenteId: string | null | undefined, lignes: L[]) {
+export async function appliquerPrixNegocies<L extends LigneTerrain>(db: PrismaClient, pointVenteId: string | null | undefined, lignes: L[], surcharges: SurchargeVente[] = []) {
   if (!pointVenteId || lignes.every((l) => l.detail)) return null;
-  const negocie = await chargerPrixClient(db, pointVenteId);
-  if (negocie.prixClient.length + negocie.paliersClient.length === 0) return null;
+  const chargee = await chargerPrixClient(db, pointVenteId);
+  if (chargee.prixClient.length + chargee.paliersClient.length === 0 && surcharges.length === 0) return null;
+  const negocie = surcharges.length
+    ? appliquerSurcharges(
+        { prixClient: chargee.prixClient.map((x) => ({ produitId: x.produitId, prixCarton: Number(x.prixCarton) })), paliersClient: chargee.paliersClient.map((x) => ({ produitId: x.produitId, minCartons: x.minCartons, maxCartons: x.maxCartons, prixCarton: Number(x.prixCarton) })) },
+        surcharges
+      )
+    : chargee;
   const [produits, prixParType, paliers, pv] = await Promise.all([
     db.produit.findMany({ where: { actif: true } }),
     db.prixParType.findMany(),
@@ -114,4 +146,14 @@ export async function appliquerPrixNegocies<L extends LigneTerrain>(db: PrismaCl
     if (!calc || codeParId.get(calc.produitId) !== l.produitCode) return l;
     return { ...l, prixSachet: calc.prixSachet, prixFilet: calc.prixFilet, prixCarton: calc.prixCarton, montant: calc.montant };
   });
+}
+
+/** Prix négociés du client, avec par-dessus les prix fixés à la vente (valeurs numériques, prêtes pour le calcul). */
+export async function chargerPrixClientAvecSurcharges(db: Db, pointVenteId: string | null | undefined, surcharges: SurchargeVente[]) {
+  const c = await chargerPrixClient(db, pointVenteId);
+  const base = {
+    prixClient: c.prixClient.map((x) => ({ produitId: x.produitId, prixCarton: Number(x.prixCarton) })),
+    paliersClient: c.paliersClient.map((x) => ({ produitId: x.produitId, minCartons: x.minCartons, maxCartons: x.maxCartons, prixCarton: Number(x.prixCarton) })),
+  };
+  return surcharges.length ? appliquerSurcharges(base, surcharges) : base;
 }
