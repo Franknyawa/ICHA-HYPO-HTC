@@ -5,6 +5,8 @@ export type ResultatRecherchePointVente = {
   nom: string;
   vendeur: string | null;
   telephoneVendeur: string | null;
+  telephonePatron: string | null;
+  aDejaAchete: boolean;
   villeNom: string | null;
   quartierNom: string | null;
   typeId: string | null;
@@ -58,11 +60,18 @@ export async function rechercherPointsVente(params: {
     },
   });
 
+  // Clients ayant déjà une commande (hors annulée) : le pack de référencement n'est plus proposé.
+  const dejaAchete = new Set(
+    (await prisma.commande.findMany({ where: { pointVenteId: { in: points.map((p) => p.id) }, statut: { not: "ANNULEE" } }, distinct: ["pointVenteId"], select: { pointVenteId: true } })).map((c) => c.pointVenteId)
+  );
+
   let resultats: ResultatRecherchePointVente[] = points.map((p) => ({
     id: p.id,
     nom: p.nom,
     vendeur: p.vendeur,
     telephoneVendeur: p.telephoneVendeur,
+    telephonePatron: p.telephonePatron,
+    aDejaAchete: dejaAchete.has(p.id),
     villeNom: p.ville?.nom ?? null,
     quartierNom: p.quartier?.nom ?? null,
     typeId: p.typeId,

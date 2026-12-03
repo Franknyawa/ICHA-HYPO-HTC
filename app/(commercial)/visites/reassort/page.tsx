@@ -16,6 +16,7 @@ import { BlocIndecis, ETAT_INDECIS_INITIAL, payloadIndecis, type EtatIndecis } f
 import { lignesDocument, numeroBonCommande } from "@/lib/utils/documents";
 import { preparerCommande, type ProduitForm, type QuantitesParCode } from "@/lib/utils/commande-terrain";
 import { appliquerSurcharges, prixUnitaires, type PalierTarif, type PrixClientTarif, type PrixTypeTarif } from "@/lib/utils/tarifs";
+import { ForfaitsEditeur, montantForfaits, payloadForfaits, sourcesForfaits } from "@/components/ForfaitsEditeur";
 import { PrixVenteEditeur, payloadPrixVente, peutModifierPrixVente, surchargesDepuis, type ValeursPrixVente } from "@/components/PrixVenteEditeur";
 import {
   EnTeteFormulaire,
@@ -48,6 +49,9 @@ function ReassortContent() {
   // Prix du carton modifié à cette vente : réservé au superviseur / admin (contrôlé aussi côté serveur).
   const [prixSaisis, setPrixSaisis] = useState<ValeursPrixVente>({});
   const [garderPrix, setGarderPrix] = useState(false);
+  // Forfaits : pack de référencement (premier achat) et quart de carton HYPO + HTC.
+  const [pack, setPack] = useState(false);
+  const [quart, setQuart] = useState(false);
 
   const [produits, setProduits] = useState<ProduitForm[]>([]);
   const [prixParType, setPrixParType] = useState<PrixTypeTarif[]>([]);
@@ -99,6 +103,8 @@ function ReassortContent() {
                     villeNom: d.ville?.nom ?? null,
                     quartierNom: d.quartier?.nom ?? null,
                     typeId: d.typeId ?? null,
+                    telephonePatron: d.telephonePatron ?? null,
+                    aDejaAchete: d.aDejaAchete ?? false,
                     photoUrl: null,
                   }
                 : null
@@ -143,7 +149,11 @@ function ReassortContent() {
   const commande = preparerCommande(produits, quantites, ctxPrix, detailActif ? quantitesDetail : undefined);
   const sousTotauxDetail = preparerCommande(produits, {}, ctxPrix, quantitesDetail).sousTotauxDetail;
   const lignes = commande.lignes;
-  const montantCalcule = commande.total;
+  const packDispo = !!pointVente && !pointVente.aDejaAchete;
+  const packEffectif = pack && packDispo;
+  const montantCalcule = commande.total + montantForfaits(produits, packEffectif, quart);
+  const sourcesDocument = [...commande.sources, ...sourcesForfaits(produits, packEffectif, quart)];
+  const aDesLignes = lignes.length > 0 || packEffectif || quart;
 
   const montantAnnonce =
     modePaiement === "CREDIT_PARTIEL"
@@ -167,7 +177,7 @@ function ReassortContent() {
       uuidClient: visiteUuid,
       dateVisite: maintenant.toISOString(),
       pointVenteId: pointVente.id,
-      ...(lignes.length > 0
+      ...(aDesLignes
         ? {
             commande: {
               uuidClient: idStable("visite-reassort", "u2"),
@@ -180,6 +190,7 @@ function ReassortContent() {
           }
         : {}),
       ...(surcharges.length > 0 ? payloadPrixVente(prixSaisis, garderPrix) : {}),
+      ...payloadForfaits(packEffectif, quart),
       ...payloadIndecis(indecis),
       observation: observation || undefined,
       photos: [],
@@ -251,7 +262,7 @@ function ReassortContent() {
         },
         sections: [
           {
-            lignes: lignesDocument(commande.sources),
+            lignes: lignesDocument(sourcesDocument),
             livraisonPrevue: dateLivraison ? new Date(dateLivraison) : null,
           },
         ],
@@ -276,7 +287,7 @@ function ReassortContent() {
             {queuedOffline ? "Données en attente de synchronisation" : "Réassort enregistré"}
           </p>
           <div className="space-y-2">
-            {success && bonRef && lignes.length > 0 && (
+            {success && bonRef && aDesLignes && (
               <BoutonPrincipal type="button" onClick={telechargerBonCommande} disabled={bonPdfLoading}>
                 <span className="flex items-center justify-center gap-2">
                   <Download size={16} />
@@ -344,6 +355,7 @@ function ReassortContent() {
                     ))}
                   </div>
                 )}
+                <ForfaitsEditeur produits={produits} packDisponible={packDispo} pack={pack} onPack={setPack} quart={quart} onQuart={setQuart} />
                 {peutModifierPrix && (
                   <PrixVenteEditeur lignes={lignesPrixVente} valeurs={prixSaisis} onChange={setPrixSaisis} garder={garderPrix} onGarder={setGarderPrix} />
                 )}

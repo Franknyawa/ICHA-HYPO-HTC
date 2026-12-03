@@ -1,3 +1,4 @@
+import { libelleForfait } from "@/lib/utils/forfaits";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireAdminPage } from "@/lib/auth/rbac";
@@ -21,7 +22,7 @@ export default async function ModifierCommandePage({ params }: { params: { id: s
         dateLivraisonPrevue: true,
         commercialId: true,
         pointVente: { select: { id: true, nom: true, vendeur: true, telephoneVendeur: true, typeId: true, ville: { select: { nom: true } }, quartier: { select: { nom: true } } } },
-        lignes: { select: { nbSachets: true, nbFilets: true, nbCartons: true, detail: true, produit: { select: { code: true, sachetsParCarton: true, filetsParCarton: true } } } },
+        lignes: { select: { nbSachets: true, nbFilets: true, nbCartons: true, detail: true, forfait: true, bonusSachets: true, montant: true, produit: { select: { code: true, sachetsParCarton: true, filetsParCarton: true } } } },
       },
     }),
   ]);
@@ -29,7 +30,9 @@ export default async function ModifierCommandePage({ params }: { params: { id: s
 
   const quantites: Record<string, { sachets: number; filets: number; cartons: number }> = {};
   const quantitesDetail: typeof quantites = {};
-  for (const l of c.lignes) {
+  // Pack de référencement / quart de carton : lignes forfaitaires, non modifiables ici (conservées à l'enregistrement).
+  const forfaits = c.lignes.filter((l) => l.forfait);
+  for (const l of c.lignes.filter((x) => !x.forfait)) {
     if (l.detail) {
       const q = quantitesDetail[l.produit.code] ?? { sachets: 0, filets: 0, cartons: 0 };
       quantitesDetail[l.produit.code] = { sachets: q.sachets + l.nbSachets, filets: q.filets + l.nbFilets, cartons: 0 };
@@ -62,6 +65,7 @@ export default async function ModifierCommandePage({ params }: { params: { id: s
             modePaiement: c.modePaiement,
             livraison: c.dateLivraisonPrevue ? c.dateLivraisonPrevue.toISOString().slice(0, 10) : "",
             commercialId: c.commercialId,
+            forfaits: forfaits.map((l) => ({ texte: libelleForfait({ forfait: l.forfait, produitCode: l.produit.code, nbSachets: l.nbSachets, nbFilets: l.nbFilets, bonusSachets: l.bonusSachets }), montant: Number(l.montant) })),
           }}
         />
       </div>

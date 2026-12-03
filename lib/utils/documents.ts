@@ -80,6 +80,10 @@ export type LigneSource = {
   montant?: number | null;
   /** Vente au détail : sachets / filets facturés à l'unité (100 F / 1 000 F). */
   detail?: boolean;
+  /** Forfait : pack de référencement ou quart de carton (montant fixe, jamais ramené au carton). */
+  forfait?: string | null;
+  /** Part offerte (comprise dans nbSachets) : pack de référencement. */
+  bonusSachets?: number;
 };
 
 export type LigneDocument = {
@@ -138,8 +142,9 @@ export function formaterCartons(n: number): string {
  * des montants d'origine, le prix unitaire est le prix du carton équivalent.
  */
 export function lignesCartons(toutes: LigneSource[]): LigneDocument[] {
-  const sources = toutes.filter((x) => !x.detail);
-  const detail = toutes.filter((x) => x.detail);
+  const forfaits = toutes.filter((x) => x.forfait);
+  const sources = toutes.filter((x) => !x.detail && !x.forfait);
+  const detail = toutes.filter((x) => x.detail && !x.forfait);
   const parProduit = new Map<string, { source: LigneSource; cartons: number; total: number | null; pur: boolean }>();
   for (const s of sources) {
     const parCarton = s.sachetsParCarton && s.sachetsParCarton > 0 ? s.sachetsParCarton : 1;
@@ -212,5 +217,23 @@ export function lignesCartons(toutes: LigneSource[]): LigneDocument[] {
       prixReference: remise !== null ? base : null,
     };
   });
-  return [...lignesGros, ...lignesDetail];
+  // Forfaits : une ligne par produit, le détail de la composition est écrit dans la désignation.
+  const lignesForfait: LigneDocument[] = forfaits.map((s) => {
+    const base = designationProduit({ nom: s.produitNom, designation: s.designation, sachetsParCarton: s.sachetsParCarton, volumeMl: s.volumeMl });
+    const sachetsEq = s.nbSachets + s.nbFilets * (s.sachetsParFilet && s.sachetsParFilet > 0 ? s.sachetsParFilet : 1);
+    const bonus = s.bonusSachets ?? 0;
+    const titre = s.forfait === "PACK" ? "Pack de référencement" : "Quart de carton";
+    return {
+      reference: s.produitCode,
+      designation: `${base} — ${titre}`,
+      quantite: sachetsEq,
+      quantiteTexte: `${sachetsEq} sachets${bonus > 0 ? ` (dont ${bonus} offerts)` : ""}`,
+      unite: "sachet" as const,
+      prixUnitaire: null,
+      total: Math.round(s.montant ?? 0),
+      remisePct: null,
+      prixReference: null,
+    };
+  });
+  return [...lignesGros, ...lignesForfait, ...lignesDetail];
 }

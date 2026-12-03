@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/auth/rbac";
 import { handleApiError } from "@/lib/api-errors";
+import { clientsAyantAchete } from "@/lib/services/forfaits";
 
 export const runtime = "nodejs";
 
@@ -30,17 +31,21 @@ export async function GET(req: NextRequest) {
         nom: true,
         vendeur: true,
         telephoneVendeur: true,
+        telephonePatron: true,
         typeId: true,
         ville: { select: { nom: true } },
         quartier: { select: { nom: true } },
       },
     });
+    const dejaAchete = await clientsAyantAchete(prisma);
     return NextResponse.json({
       data: data.map((p) => ({
         id: p.id,
         nom: p.nom,
         vendeur: p.vendeur,
         telephoneVendeur: p.telephoneVendeur,
+        telephonePatron: p.telephonePatron,
+        aDejaAchete: dejaAchete.has(p.id),
         typeId: p.typeId,
         villeNom: p.ville?.nom ?? null,
         quartierNom: p.quartier?.nom ?? null,

@@ -8,6 +8,7 @@ import { createVisiteSchema } from "@/lib/validations/visite";
 import { InsufficientStockError } from "@/lib/services/stock";
 import { appliquerPrixNegocies, memoriserSurcharges, ROLES_PRIX_VENTE, surchargesValides } from "@/lib/services/prix-client";
 import { journaliser } from "@/lib/services/journal";
+import { construireForfaits, packDisponible } from "@/lib/services/forfaits";
 import { enregistrerEchantillons } from "@/lib/services/echantillons";
 import { texteLieu } from "@/lib/services/lieu-divers";
 import { ajouterVentesDetail, obtenirClientDivers } from "@/lib/services/client-divers";
@@ -26,6 +27,11 @@ const FENETRE_DOUBLON_VENTE_MS = 15 * 60 * 1000;
 const FENETRE_DOUBLON_CLIENT_MS = 48 * 60 * 60 * 1000;
 const norm = (t?: string | null) => (t ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 const chiffres = (t?: string | null) => (t ?? "").replace(/\D/g, "");
+const forfaitDe = (l: unknown) => {
+  const f = l as { forfait?: string; bonusSachets?: number };
+  return f.forfait ? { forfait: f.forfait, bonusSachets: f.bonusSachets ?? 0 } : {};
+};
+
 const signature = (l: { produitCode: string; nbCartons?: number | null; nbSachets?: number | null; nbFilets?: number | null }) =>
   `${l.produitCode}:${Number(l.nbCartons ?? 0)}:${Number(l.nbSachets ?? 0)}:${Number(l.nbFilets ?? 0)}`;
 
@@ -169,6 +175,31 @@ export async function POST(req: NextRequest) {
           input.commande.montantTotal = corrigees.reduce((t, l) => t + (l.montant ?? 0), 0);
         }
       }
+    }
+
+    // Forfaits (pack de référencement, quart de carton) : lignes construites ICI, jamais reprises du navigateur.
+    // Ils vont dans la vente de la visite, ou à défaut dans sa commande (réassort).
+    let packHorsRegle = false;
+    if (input.packReferencement || input.quartCarton) {
+      const cible = input.vente ?? input.commande;
+      if (!cible) {
+        return NextResponse.json({ error: "Le pack et le quart de carton se prennent dans une vente ou une commande." }, { status: 400 });
+      }
+      let lignesForfait;
+      try {
+        lignesForfait = await construireForfaits(prisma, { pack: input.packReferencement, quart: input.quartCarton });
+      } catch (e) {
+        return NextResponse.json({ error: e instanceof Error ? e.message : "Forfait indisponible." }, { status: 400 });
+      }
+      // Pack déjà pris / client qui a déjà acheté : une vente synchronisée après coup est quand même enregistrée
+      // (la marchandise est livrée), mais l'écart est tracé au journal.
+      if (input.packReferencement && input.pointVenteId && !input.clientDivers) {
+        packHorsRegle = !(await packDisponible(prisma, input.pointVenteId));
+      }
+      cible.lignes = [...cible.lignes, ...(lignesForfait as unknown as typeof cible.lignes)];
+      const total = cible.lignes.reduce((t, l) => t + (l.montant ?? 0), 0);
+      cible.montantTotal = total;
+      if (input.vente && input.vente.paiement && input.vente.paiement.montant > total) input.vente.paiement.montant = total;
     }
 
     if (
@@ -384,6 +415,7 @@ export async function POST(req: NextRequest) {
                   prixCarton: l.prixCarton,
                   montant: l.montant ?? 0,
                   detail: l.detail,
+                  ...forfaitDe(l),
                 };
               }),
             },
@@ -450,6 +482,7 @@ export async function POST(req: NextRequest) {
                   prixCarton: l.prixCarton,
                   montant: l.montant ?? 0,
                   detail: l.detail,
+                  ...forfaitDe(l),
                 };
               }),
             },
@@ -488,6 +521,7 @@ export async function POST(req: NextRequest) {
                   prixCarton: l.prixCarton,
                   montant: l.montant ?? 0,
                   detail: l.detail,
+                  ...forfaitDe(l),
                 };
               }),
             },
@@ -559,6 +593,21 @@ export async function POST(req: NextRequest) {
         entiteId: input.pointVenteId,
         resume: `${surcharges.map((x) => `${code.get(x.produitId) ?? "?"} : ${x.prixCarton} FCFA/carton`).join(" · ")}${input.prixVente?.garder ? " · gardé pour les prochaines commandes" : " · cette vente seulement"}`,
         details: input.prixVente,
+        methode: "POST",
+        chemin: "/api/visites",
+      });
+    }
+
+    if (input.packReferencement || input.quartCarton) {
+      await journaliser({
+        userId: session.userId,
+        userNom: [session.prenom, session.nom].filter(Boolean).join(" ") || "—",
+        role: session.role,
+        action: packHorsRegle ? "PACK_REFERENCEMENT_HORS_REGLE" : "FORFAIT_VENTE",
+        libelle: packHorsRegle ? "Pack de référencement pris par un client qui avait déjà acheté" : "Pack / quart de carton vendu",
+        entiteType: "POINT_VENTE",
+        entiteId: input.pointVenteId ?? undefined,
+        resume: [input.packReferencement ? "Pack de référencement" : null, input.quartCarton ? "Quart de carton" : null].filter(Boolean).join(" + "),
         methode: "POST",
         chemin: "/api/visites",
       });

@@ -11,6 +11,8 @@ export type PointVenteLocal = {
   nom: string;
   vendeur: string | null;
   telephoneVendeur: string | null;
+  telephonePatron?: string | null;
+  aDejaAchete?: boolean;
   villeNom: string | null;
   quartierNom: string | null;
   typeId: string | null;

@@ -39,7 +39,8 @@ const paiementSchema = z.object({
 const venteSchema = z.object({
   uuidClient: z.string().uuid(),
   clientId: z.string().uuid().optional().nullable(),
-  lignes: z.array(venteLigneSchema).min(1),
+  // Peut être vide si la vente ne contient qu'un forfait (pack de référencement / quart de carton) : voir createVisiteSchema.
+  lignes: z.array(venteLigneSchema),
   // Un seul montant global déclaré par le commercial (pas de prix par
   // produit saisi sur le terrain) — simplification volontaire du MVP.
   montantTotal: z.number().min(0).max(MAX_MONTANT),
@@ -64,7 +65,7 @@ const commandeLigneSchema = z.object({
 const commandeSchema = z.object({
   uuidClient: z.string().uuid(),
   clientId: z.string().uuid().optional().nullable(),
-  lignes: z.array(commandeLigneSchema).min(1),
+  lignes: z.array(commandeLigneSchema),
   montantTotal: z.number().min(0).max(MAX_MONTANT).optional(),
   modePaiement: z.enum(["ESPECES", "MOBILE_MONEY", "CREDIT_PARTIEL", "CREDIT_TOTAL"]).optional(),
   dateLivraisonPrevue: z.string().datetime().optional(),
@@ -144,8 +145,16 @@ export const createVisiteSchema = z
     echantillons: echantillonsSchema.optional(),
     /** Prix du carton modifié à la vente (superviseur / admin uniquement ; contrôlé côté serveur). */
     prixVente: prixVenteSchema.optional(),
+    /** Pack de référencement (2 400 FCFA, une fois par client) : lignes construites par le serveur. */
+    packReferencement: z.boolean().optional(),
+    /** Quart de carton HYPO + HTC (un seul par vente) : lignes construites par le serveur. */
+    quartCarton: z.boolean().optional(),
   })
   .merge(gpsSchema)
+  .refine((d) => (!d.vente || d.vente.lignes.length > 0 || d.packReferencement || d.quartCarton) && (!d.commande || d.commande.lignes.length > 0 || d.packReferencement || d.quartCarton), {
+    message: "Indiquez au moins une quantité.",
+    path: ["lignes"],
+  })
   .refine((data) => data.pointVenteId || data.nouveauPointVente || (data.clientDivers && data.vente), {
     message: "Un point de vente (existant ou nouveau) est requis.",
     path: ["pointVenteId"],

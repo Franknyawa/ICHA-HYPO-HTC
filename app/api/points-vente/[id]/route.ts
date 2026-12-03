@@ -4,6 +4,7 @@ import { requireAuth, requireModule } from "@/lib/auth/rbac";
 import { handleApiError } from "@/lib/api-errors";
 import { updatePointVenteSchema } from "@/lib/validations/point-vente";
 import { avecJournal } from "@/lib/services/journal";
+import { packDisponible } from "@/lib/services/forfaits";
 
 export const runtime = "nodejs";
 
@@ -37,7 +38,7 @@ export async function GET(
       return NextResponse.json({ error: "Introuvable." }, { status: 404 });
     }
 
-    return NextResponse.json(pointVente);
+    return NextResponse.json({ ...pointVente, aDejaAchete: !(await packDisponible(prisma, params.id)) });
   } catch (error) {
     return handleApiError(error);
   }

@@ -14,6 +14,7 @@ import { compressImage } from "@/lib/utils/image";
 import { genererBonCommandePdf, referenceBonCommande } from "@/lib/utils/bon-commande-pdf";
 import { BlocIndecis, ETAT_INDECIS_INITIAL, payloadIndecis, type EtatIndecis } from "@/components/commercial/BlocIndecis";
 import { lignesDocument, numeroBonCommande } from "@/lib/utils/documents";
+import { ForfaitsEditeur, montantForfaits, payloadForfaits, sourcesForfaits } from "@/components/ForfaitsEditeur";
 import { preparerCommande, type ProduitForm } from "@/lib/utils/commande-terrain";
 import type { PalierTarif } from "@/lib/utils/tarifs";
 import { COORDONNEES_VILLES } from "@/lib/geo/cameroun";
@@ -204,6 +205,9 @@ export default function NouvelleVisitePage() {
   const [indecis, setIndecis] = useState<EtatIndecis>(ETAT_INDECIS_INITIAL);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // Forfaits de l'achat du jour : pack de référencement (nouveau client = premier achat) et quart de carton.
+  const [pack, setPack] = useState(false);
+  const [quart, setQuart] = useState(false);
   const [queuedOffline, setQueuedOffline] = useState(false);
 
   useEffect(() => {
@@ -309,7 +313,11 @@ export default function NouvelleVisitePage() {
   const sousTotauxDetailParProduit = preparerCommande(produits, {}, ctxPrix, quantitesDetail).sousTotauxDetail;
   const lignesVente = achat.lignes;
   const commandeLignes = commandeFuture.lignes;
-  const montantCalcule = achat.total;
+  const packActif = achatActif && pack;
+  const quartActif = achatActif && quart;
+  const montantCalcule = achat.total + montantForfaits(produits, packActif, quartActif);
+  const sourcesAchat = [...achat.sources, ...sourcesForfaits(produits, packActif, quartActif)];
+  const aUnAchat = lignesVente.length > 0 || packActif || quartActif;
   const montantCommandeCalcule = commandeFuture.total;
 
   // Le commercial n'encaisse rien : il annonce le mode de paiement et le
@@ -380,7 +388,7 @@ export default function NouvelleVisitePage() {
         repere: repere || undefined,
         presentoir: presentoir ?? false,
       } }),
-      ...(lignesVente.length > 0
+      ...(aUnAchat
         ? {
             vente: {
               uuidClient: idStable("visite-new", "u4"),
@@ -397,6 +405,7 @@ export default function NouvelleVisitePage() {
             },
           }
         : {}),
+      ...payloadForfaits(packActif, quartActif),
       ...(commandeActive && commandeLignes.length > 0
         ? {
             commande: {
@@ -472,7 +481,7 @@ export default function NouvelleVisitePage() {
   const [bonPdfError, setBonPdfError] = useState<string | null>(null);
   // Référence et date du bon de commande, fixées au moment de la validation.
   const [bonRef, setBonRef] = useState<{ reference: string; date: Date } | null>(null);
-  const aUneCommande = lignesVente.length > 0 || commandeLignes.length > 0;
+  const aUneCommande = aUnAchat || commandeLignes.length > 0;
 
   async function telechargerBonCommande() {
     if (!bonRef) return;
@@ -492,7 +501,7 @@ export default function NouvelleVisitePage() {
           telephone: (repondantTel || patronTel).trim() || null,
         },
         sections: [
-          { titre: commandeLignes.length > 0 ? "Commande du jour" : undefined, lignes: lignesDocument(achat.sources) },
+          { titre: commandeLignes.length > 0 ? "Commande du jour" : undefined, lignes: lignesDocument(sourcesAchat) },
           {
             titre: "Commande à livrer",
             livraisonPrevue: commandeDateLivraison ? new Date(commandeDateLivraison) : null,
@@ -825,6 +834,10 @@ export default function NouvelleVisitePage() {
             </div>
           )}
 
+          {achatActif && (
+            <ForfaitsEditeur produits={produits} packDisponible={true} pack={pack} onPack={setPack} quart={quart} onQuart={setQuart} />
+          )}
+
           <CaseVenteDetail actif={detailActif} onChange={setDetailActif} />
 
           {detailActif && (
@@ -842,7 +855,7 @@ export default function NouvelleVisitePage() {
             </div>
           )}
 
-          {(achatActif || detailActif) && (
+          {(achatActif || detailActif || aUnAchat) && (
             <BlocPaiement
               mode={modePaiement}
               onMode={setModePaiement}
@@ -923,7 +936,7 @@ export default function NouvelleVisitePage() {
       </form>
 
       <BarreAction>
-        <BoutonPrincipal form="visite-form" disabled={submitting || (estDivers ? lignesVente.length === 0 || !villeId : !nom || !villeId)}>
+        <BoutonPrincipal form="visite-form" disabled={submitting || (estDivers ? !aUnAchat || !villeId : !nom || !villeId)}>
           {submitting ? "Enregistrement..." : "Valider la visite"}
         </BoutonPrincipal>
       </BarreAction>

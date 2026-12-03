@@ -1933,3 +1933,15 @@ Une commande n'entre dans « Commandes à encaisser » (Caisse) qu'une fois pass
 - Changement de comportement : la modification (PUT) d'une commande conserve désormais le prix déjà appliqué à chaque ligne si il diffère du tarif actuel ; seule la quantité est recalculée.
 - Aucun changement de base de données.
 - Fichiers : lib/validations/prix-vente.ts, lib/services/prix-client.ts, lib/utils/tarifs.ts, components/PrixVenteEditeur.tsx, app/api/visites, app/api/commandes.
+
+## Pack de référencement, quart de carton, téléphone superviseur (3 décembre 2026)
+SQL à exécuter AVANT le déploiement (Supabase) :
+```
+ALTER TABLE "ventes_lignes"    ADD COLUMN IF NOT EXISTS "forfait" TEXT, ADD COLUMN IF NOT EXISTS "bonus_sachets" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "commandes_lignes" ADD COLUMN IF NOT EXISTS "forfait" TEXT, ADD COLUMN IF NOT EXISTS "bonus_sachets" INTEGER NOT NULL DEFAULT 0;
+```
+- **Pack de référencement** (tous les rôles, y compris client divers) : 2 400 FCFA = 15 sachets HYPO + 15 sachets HTC + 3 HYPO et 1 HTC offerts (18 HYPO et 16 HTC sortent du stock). Réparti 1 200 / 1 200 sur les deux produits. Proposé seulement à un client sans commande (hors annulées) ; une commande annulée le rend de nouveau disponible. Côté bureau, un 2e pack est refusé (409). Côté terrain (envoi parfois différé), la vente est enregistrée et l'écart tracé au journal `PACK_REFERENCEMENT_HORS_REGLE`.
+- **Quart de carton** : 1/4 HYPO (28 sachets, 2 250 FCFA) + 1/4 HTC (3 filets, 2 400 FCFA), toujours ensemble, un seul par vente, calculé sur le prix catalogue du carton (jamais sur un prix négocié). Cumulable avec des cartons et avec le pack.
+- Les lignes de forfait sont construites par le serveur (champs `packReferencement` / `quartCarton` de la requête), portent `forfait` + `bonusSachets`, et ne sont jamais recalculées au tarif du carton. La modification d'une commande (PUT) les conserve. Sur les factures et bons : « Pack de référencement » avec « dont N offerts ».
+- **Téléphone** : dans la recherche client du réassort, le superviseur, l'admin et le super admin voient le numéro du vendeur et du patron avec un lien d'appel ; le commercial ne les voit pas. La recherche de la commande au bureau affiche aussi les numéros cliquables.
+- Fichiers : lib/utils/forfaits.ts, lib/services/forfaits.ts, components/ForfaitsEditeur.tsx, app/api/visites, app/api/commandes, documents.

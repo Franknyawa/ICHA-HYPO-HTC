@@ -593,6 +593,10 @@ model VenteLigne {
   montant    Decimal @default(0) @db.Decimal(12, 2)
   // Vente au détail (sachets 100 F, filets 1000 F) : ne suit pas la règle du carton / demi-carton.
   detail     Boolean @default(false)
+  // Forfait vendu tel quel : "PACK" (pack de référencement, une fois par client) ou "QUART" (quart de carton HYPO + HTC).
+  // `bonusSachets` : part offerte (comprise dans nb_sachets). Ces lignes ne sont jamais recalculées au tarif du carton.
+  forfait    String?
+  bonusSachets Int    @default(0) @map("bonus_sachets")
   // Prix unitaires appliqués au moment de la saisie (figés pour la facture).
   prixSachet Decimal? @map("prix_sachet") @db.Decimal(10, 2)
   prixFilet  Decimal? @map("prix_filet") @db.Decimal(10, 2)
@@ -686,6 +690,10 @@ model CommandeLigne {
   montant    Decimal  @default(0) @db.Decimal(12, 2)
   // Vente au détail (sachets 100 F, filets 1000 F) : ne suit pas la règle du carton / demi-carton.
   detail     Boolean  @default(false)
+  // Forfait vendu tel quel : "PACK" (pack de référencement, une fois par client) ou "QUART" (quart de carton HYPO + HTC).
+  // `bonusSachets` : part offerte (comprise dans nb_sachets). Ces lignes ne sont jamais recalculées au tarif du carton.
+  forfait    String?
+  bonusSachets Int    @default(0) @map("bonus_sachets")
   prixSachet Decimal? @map("prix_sachet") @db.Decimal(10, 2)
   prixFilet  Decimal? @map("prix_filet") @db.Decimal(10, 2)
   prixCarton Decimal? @map("prix_carton") @db.Decimal(10, 2)

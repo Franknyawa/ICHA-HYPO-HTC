@@ -47,6 +47,8 @@ const selectLigne = {
   prixCarton: true,
   montant: true,
   detail: true,
+  forfait: true,
+  bonusSachets: true,
   produit: { select: { code: true, nom: true, designation: true, prixCarton: true, sachetsParCarton: true, sachetsParFilet: true, volumeMl: true } },
 } as const;
 
@@ -68,6 +70,8 @@ type LigneBrute = {
   prixCarton: unknown;
   montant: unknown;
   detail?: boolean;
+  forfait?: string | null;
+  bonusSachets?: number;
   produit: { code: string; nom: string; designation: string | null; prixCarton?: unknown; sachetsParCarton: number; sachetsParFilet: number | null; volumeMl: number | null };
 };
 
@@ -88,6 +92,8 @@ function versSources(lignes: LigneBrute[]): LigneSource[] {
     prixCartonBase: l.produit.prixCarton == null ? null : num(l.produit.prixCarton),
     montant: num(l.montant),
     detail: l.detail ?? false,
+    forfait: l.forfait ?? null,
+    bonusSachets: l.bonusSachets ?? 0,
   }));
 }
 

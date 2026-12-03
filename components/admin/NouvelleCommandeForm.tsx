@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BadgePercent, Crosshair, Search, UserPlus, Users, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/client/apiFetch";
+import { ForfaitsEditeur, montantForfaits, payloadForfaits } from "@/components/ForfaitsEditeur";
 import { PrixVenteEditeur, payloadPrixVente, surchargesDepuis, type ValeursPrixVente } from "@/components/PrixVenteEditeur";
 import { PrixClientEditeur, erreurPrix, etatVide, payloadPrix, versTarifs, nbProduitsNegocies, type EtatPrix } from "@/components/admin/PrixClientEditeur";
 import { preparerCommande, type ProduitForm, type QuantitesParCode } from "@/lib/utils/commande-terrain";
@@ -18,6 +19,9 @@ type PV = {
   nom: string;
   vendeur: string | null;
   telephoneVendeur: string | null;
+  telephonePatron?: string | null;
+  /** Le client a déjà une commande (hors annulée) : plus de pack de référencement. */
+  aDejaAchete?: boolean;
   typeId: string | null;
   villeNom: string | null;
   quartierNom: string | null;
@@ -74,6 +78,8 @@ export function NouvelleCommandeForm({
     modePaiement: string | null;
     livraison: string;
     commercialId: string;
+    /** Pack / quart déjà sur la commande : conservés tels quels à l'enregistrement. */
+    forfaits?: { texte: string; montant: number }[];
   };
 }) {
   const router = useRouter();
@@ -203,6 +209,15 @@ export function NouvelleCommandeForm({
     () => preparerCommande(produits, quantites, { typeId: typeEffectif, prixParType, paliers, prixClient: prixNegocies?.prixClient, paliersClient: prixNegocies?.paliersClient }, detailActif ? quantitesDetail : undefined, remiseActive),
     [produits, quantites, typeEffectif, prixParType, paliers, prixNegocies, detailActif, quantitesDetail, remiseActive]
   );
+  // Forfaits : pack de référencement (premier achat du client, une seule fois) et quart de carton HYPO + HTC.
+  const [pack, setPack] = useState(false);
+  const [quart, setQuart] = useState(false);
+  const packDispo = !modif && (mode === "EXISTANT" ? !!choisi && !choisi.aDejaAchete : true);
+  const packEff = pack && packDispo;
+  const quartEff = quart && !modif;
+  useEffect(() => { setPack(false); }, [choisiId, mode]);
+  const montantForfait = montantForfaits(produits, packEff, quartEff);
+  const totalCommande = commande.total + montantForfait + (modif?.forfaits ?? []).reduce((t, f) => t + f.montant, 0);
   const sousTotauxDetail = useMemo(
     () => preparerCommande(produits, {}, { typeId: typeEffectif, prixParType, paliers, prixClient: prixNegocies?.prixClient, paliersClient: prixNegocies?.paliersClient }, quantitesDetail, remiseActive).sousTotauxDetail,
     [produits, typeEffectif, prixParType, paliers, prixNegocies, quantitesDetail, remiseActive]
@@ -219,10 +234,10 @@ export function NouvelleCommandeForm({
   async function valider(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
-    if (commande.lignes.length === 0) return setErreur("Indiquez au moins une quantité.");
+    if (commande.lignes.length === 0 && !packEff && !quartEff && !(modif?.forfaits?.length)) return setErreur("Indiquez au moins une quantité.");
     if (!modif && !commercialId) return setErreur("Choisissez le commercial concerné (ou « Bureau »).");
     // Une vente uniquement au détail va sur le « client divers » : pas de client à choisir.
-    const soloDetail = !modif && commande.lignes.every((l) => l.detail);
+    const soloDetail = !modif && !packEff && !quartEff && commande.lignes.every((l) => l.detail);
     if (!soloDetail && !modif && mode !== "DIVERS") {
       if (mode === "EXISTANT" && !choisi) return setErreur("Choisissez le point de vente dans la liste.");
       if (mode === "NOUVEAU" && (nom.trim().length < 2 || !villeId)) return setErreur("Indiquez le nom du client et sa ville.");
@@ -267,6 +282,7 @@ export function NouvelleCommandeForm({
             detail: l.detail ?? false,
           })),
           modePaiement,
+          ...(!modif ? payloadForfaits(packEff, quartEff) : {}),
           ...(!modif && payloadEchantillons(echantillons).length > 0 ? { echantillons: payloadEchantillons(echantillons) } : {}),
           ...(!modif && peutAntidater && dateCmd ? { dateCommande: dateCmd } : {}),
           ...(!modif && remiseActive > 0 ? { tarifBureau: true } : {}),
@@ -363,6 +379,13 @@ export function NouvelleCommandeForm({
                           <p className="text-sm font-medium text-slate-800 dark:text-slate-100">{p.nom}</p>
                           <p className="text-xs text-slate-500">{[p.vendeur, p.quartierNom, p.villeNom].filter(Boolean).join(" · ")}</p>
                         </button>
+                        {[p.telephoneVendeur, p.telephonePatron].some(Boolean) && (
+                          <p className="flex flex-wrap gap-x-4 px-4 pb-2.5 text-xs font-semibold text-[#1e3a8a] dark:text-blue-300">
+                            {[p.telephoneVendeur, p.telephonePatron].filter((t, i, a): t is string => !!t && a.indexOf(t) === i).map((t) => (
+                              <a key={t} href={`tel:${t.replace(/\s+/g, "")}`} className="underline">{t}</a>
+                            ))}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -496,6 +519,19 @@ export function NouvelleCommandeForm({
               <PrixVenteEditeur lignes={lignesPrixVente} valeurs={prixVenteSaisis} onChange={setPrixVenteSaisis} garder={garderPrix} onGarder={setGarderPrix} />
             </div>
           )}
+          {modif?.forfaits && modif.forfaits.length > 0 && (
+            <div className="mt-4 rounded-xl border border-slate-200 px-4 py-3 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+              <p className="mb-1 font-semibold text-slate-800 dark:text-slate-100">Inclus dans cette commande (non modifiable)</p>
+              {modif.forfaits.map((f, i) => (
+                <p key={i} className="flex justify-between gap-3"><span>{f.texte}</span><span className="tabular-nums">{formatFcfa(f.montant)}</span></p>
+              ))}
+            </div>
+          )}
+          {!modif && (mode === "EXISTANT" ? !!choisi : true) && (
+            <div className="mt-4">
+              <ForfaitsEditeur produits={produits} packDisponible={packDispo} pack={pack} onPack={setPack} quart={quart} onQuart={setQuart} />
+            </div>
+          )}
           <div className="mt-4 space-y-3">
             <CaseVenteDetail actif={detailActif} onChange={setDetailActif} />
             {detailActif && peutAntidater && !modif && remiseBureauPct > 0 && (
@@ -535,7 +571,7 @@ export function NouvelleCommandeForm({
       <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
         <Section titre="Paiement">
           <div className="space-y-3">
-            <BlocPaiement mode={modePaiement} onMode={setModePaiement} montant={commande.total} acompte={acompte} onAcompte={setAcompte} libelle="Paiement prévu" />
+            <BlocPaiement mode={modePaiement} onMode={setModePaiement} montant={totalCommande} acompte={acompte} onAcompte={setAcompte} libelle="Paiement prévu" />
           </div>
         </Section>
 
@@ -566,7 +602,7 @@ export function NouvelleCommandeForm({
 
         <section className="rounded-2xl bg-[#1e3a8a] p-5 text-white shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-white/80">Total de la commande</p>
-          <p className="mt-1 text-3xl font-bold tabular-nums">{formatFcfa(commande.total)}</p>
+          <p className="mt-1 text-3xl font-bold tabular-nums">{formatFcfa(totalCommande)}</p>
           {aPrixNegocies && <p className="mt-1 text-xs font-medium text-white/80">Prix négociés de ce client appliqués.</p>}
           {erreur && <p className="mt-3 rounded-lg bg-white/15 px-3 py-2 text-sm">{erreur}</p>}
           <button

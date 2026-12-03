@@ -258,7 +258,7 @@ async function PUT_(req: NextRequest, { params }: { params: { id: string } }) {
     // c'est qu'il a été choisi à la main, et on le garde pour ce produit.
     const refCalcul = { produits, prixParType, paliers, typeId: existante.pointVente.typeId };
     const anciennes = await prisma.commandeLigne.findMany({
-      where: { commandeId: params.id, detail: false },
+      where: { commandeId: params.id, detail: false, forfait: null },
       select: { produitId: true, nbSachets: true, nbFilets: true, nbCartons: true, prixCarton: true },
     });
     const codeParId = new Map(produits.map((p) => [p.id, p.code]));
@@ -282,7 +282,9 @@ async function PUT_(req: NextRequest, { params }: { params: { id: string } }) {
         )
       : negocie;
     const lignes = calculerLignesCommande(d.lignes, { ...refCalcul, ...negocieEffectif });
-    if (lignes.length === 0) return NextResponse.json({ error: "Indiquez au moins une quantité." }, { status: 400 });
+    // Forfaits (pack de référencement, quart de carton) : conservés tels quels, jamais recalculés au tarif.
+    const forfaitsExistants = await prisma.commandeLigne.count({ where: { commandeId: params.id, forfait: { not: null } } });
+    if (lignes.length === 0 && forfaitsExistants === 0) return NextResponse.json({ error: "Indiquez au moins une quantité." }, { status: 400 });
 
     // Ventes au détail déjà enregistrées à un autre prix (tarif personnel du bureau) : on garde ce prix,
     // jamais celui du catalogue. Prix mélangés sur un même produit : seules des quantités inchangées sont acceptées.
@@ -308,10 +310,11 @@ async function PUT_(req: NextRequest, { params }: { params: { id: string } }) {
         return NextResponse.json({ error: "Cette facture mélange des ventes à des prix différents (tarif bureau) : modifier les quantités du détail n'est pas possible ici." }, { status: 409 });
       }
     }
-    const total = lignesFinales.reduce((t, l) => t + l.montant, 0);
+    const montantForfaits = Number((await prisma.commandeLigne.aggregate({ where: { commandeId: params.id, forfait: { not: null } }, _sum: { montant: true } }))._sum.montant ?? 0);
+    const total = lignesFinales.reduce((t, l) => t + l.montant, 0) + montantForfaits;
 
     const maj = await prisma.$transaction(async (tx) => {
-      await tx.commandeLigne.deleteMany({ where: { commandeId: params.id } });
+      await tx.commandeLigne.deleteMany({ where: { commandeId: params.id, forfait: null } });
       const c = await tx.commande.update({
         where: { id: params.id },
         data: {
@@ -327,7 +330,7 @@ async function PUT_(req: NextRequest, { params }: { params: { id: string } }) {
       });
       // Les statistiques du commercial (vente d'origine) suivent la commande corrigée ; ses lignes au détail sont conservées.
       if (existante.venteId) {
-        await tx.venteLigne.deleteMany({ where: { venteId: existante.venteId, detail: false } });
+        await tx.venteLigne.deleteMany({ where: { venteId: existante.venteId, detail: false, forfait: null } });
         await tx.venteLigne.createMany({ data: lignes.filter((l) => !l.detail).map((l) => ({ ...l, venteId: existante.venteId! })) });
         const t = await tx.venteLigne.aggregate({ where: { venteId: existante.venteId }, _sum: { montant: true } });
         await tx.vente.update({ where: { id: existante.venteId }, data: { montantTotal: t._sum.montant ?? 0 } });

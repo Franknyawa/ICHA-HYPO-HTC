@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth/rbac";
 import { handleApiError } from "@/lib/api-errors";
+import { clientsAyantAchete } from "@/lib/services/forfaits";
 
 export const runtime = "nodejs";
 
@@ -23,6 +24,7 @@ export async function GET() {
         nom: true,
         vendeur: true,
         telephoneVendeur: true,
+        telephonePatron: true,
         typeId: true,
         latitude: true,
         longitude: true,
@@ -31,11 +33,14 @@ export async function GET() {
       },
     });
 
+    const dejaAchete = await clientsAyantAchete(prisma);
     const data = points.map((p) => ({
       id: p.id,
       nom: p.nom,
       vendeur: p.vendeur,
       telephoneVendeur: p.telephoneVendeur,
+      telephonePatron: p.telephonePatron,
+      aDejaAchete: dejaAchete.has(p.id),
       villeNom: p.ville?.nom ?? null,
       quartierNom: p.quartier?.nom ?? null,
       typeId: p.typeId,

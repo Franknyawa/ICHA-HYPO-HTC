@@ -1,14 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Search, MapPin, ImageOff, Phone, WifiOff } from "lucide-react";
-import { rechercherPointsVenteLocal } from "@/lib/offline/referentiels";
+import { chargerMe, rechercherPointsVenteLocal } from "@/lib/offline/referentiels";
 
 export type ResultatRecherche = {
   id: string;
   nom: string;
   vendeur: string | null;
   telephoneVendeur: string | null;
+  telephonePatron?: string | null;
+  /** Le client a déjà une commande (hors annulée) : plus de pack de référencement. */
+  aDejaAchete?: boolean;
   villeNom: string | null;
   quartierNom: string | null;
   typeId?: string | null;
@@ -27,6 +30,13 @@ export function PointVenteSearch({
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [localOnly, setLocalOnly] = useState(false);
+  // Le superviseur et l'admin voient le numéro du client (pour l'appeler en cas de réassort) ; le commercial, non.
+  const [voitTelephone, setVoitTelephone] = useState(false);
+  useEffect(() => {
+    chargerMe()
+      .then((m) => setVoitTelephone(["SUPERVISEUR", "ADMIN", "SUPER_ADMIN"].includes(m?.role)))
+      .catch(() => {});
+  }, []);
 
   async function lancerRecherche(params: { search?: string; lat?: number; lng?: number }) {
     setLoading(true);
@@ -116,8 +126,8 @@ export function PointVenteSearch({
 
       <div className="space-y-2">
         {resultats.map((r) => (
+          <div key={r.id}>
           <button
-            key={r.id}
             type="button"
             onClick={() => onSelect(r)}
             className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900"
@@ -146,6 +156,18 @@ export function PointVenteSearch({
             </div>
             {r.telephoneVendeur && <Phone size={15} className="shrink-0 text-green-600" />}
           </button>
+          {voitTelephone && (r.telephoneVendeur || r.telephonePatron) && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs font-semibold text-green-700 dark:text-green-400">
+              {[r.telephoneVendeur, r.telephonePatron]
+                .filter((t, i, arr): t is string => !!t && arr.indexOf(t) === i)
+                .map((t) => (
+                  <a key={t} href={`tel:${t.replace(/\s+/g, "")}`} className="inline-flex items-center gap-1.5 underline">
+                    <Phone size={13} /> {t}
+                  </a>
+                ))}
+            </p>
+          )}
+          </div>
         ))}
         {!loading && resultats.length === 0 && search.trim().length >= 2 && (
           <p className="text-sm text-slate-400 dark:text-slate-500">Aucun résultat.</p>

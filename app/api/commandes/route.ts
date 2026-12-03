@@ -14,6 +14,7 @@ import { echantillonsSchema } from "@/lib/validations/visite";
 import { chargerPrixClientAvecSurcharges, enregistrerPrixClient, memoriserSurcharges, prixClientSchema, surchargesValides, verifierPrixClient } from "@/lib/services/prix-client";
 import { prixVenteSchema } from "@/lib/validations/prix-vente";
 import { avecJournal, journaliser } from "@/lib/services/journal";
+import { construireForfaits, packDisponible } from "@/lib/services/forfaits";
 
 export const runtime = "nodejs";
 
@@ -65,11 +66,14 @@ const schema = z
     prixNegocies: prixClientSchema.optional(),
     /** Prix du carton modifié pour CETTE vente (client existant) ; `garder` = aussi pour les suivantes. */
     prixVente: prixVenteSchema.optional(),
+    /** Pack de référencement (2 400 FCFA, une seule fois par client) et quart de carton HYPO + HTC (un seul) : lignes construites ici. */
+    packReferencement: z.boolean().optional(),
+    quartCarton: z.boolean().optional(),
     /** Achat par un « client divers » : aucun client créé. */
     clientDivers: z.boolean().optional(),
     lieuDivers: z.object({ villeId: z.string().uuid(), quartierNom: z.string().trim().max(120).optional() }).optional(),
     commercialId: z.string().uuid().optional(),
-    lignes: z.array(z.object({ produitCode: z.string(), nbSachets: QTE, nbFilets: QTE, nbCartons: QTE_CARTONS, detail: z.boolean().optional() })).min(1),
+    lignes: z.array(z.object({ produitCode: z.string(), nbSachets: QTE, nbFilets: QTE, nbCartons: QTE_CARTONS, detail: z.boolean().optional() })),
     modePaiement: z.enum(["ESPECES", "MOBILE_MONEY", "CREDIT_PARTIEL", "CREDIT_TOTAL"]).optional(),
     dateLivraisonPrevue: z.string().datetime().optional(),
     /** Commande antidatée (AAAA-MM-JJ) — admin / super admin uniquement. */
@@ -134,7 +138,8 @@ async function POST_(req: NextRequest) {
     }
 
     const lignesUtiles = d.lignes.filter((l) => l.nbSachets + l.nbFilets + l.nbCartons > 0);
-    if (lignesUtiles.length === 0) return NextResponse.json({ error: "Indiquez au moins une quantité." }, { status: 400 });
+    const veutForfait = !!d.packReferencement || !!d.quartCarton;
+    if (lignesUtiles.length === 0 && !veutForfait) return NextResponse.json({ error: "Indiquez au moins une quantité." }, { status: 400 });
 
     const [produits, prixParType, paliers] = await Promise.all([
       prisma.produit.findMany({ where: { actif: true } }),
@@ -201,7 +206,12 @@ async function POST_(req: NextRequest) {
       const lignesDivers = toutes.filter((l) => l.detail);
       const lignes = toutes.filter((l) => !l.detail);
 
-      const lignesClient = lignes;
+      // Forfaits : pack (une fois par client, hors client divers) et quart de carton, calculés ici.
+      const forfaits = (await construireForfaits(tx, { pack: d.packReferencement, quart: d.quartCarton })).map(({ produitCode: _c, ...l }) => l);
+      if (d.packReferencement && pointVenteId && !d.clientDivers && !(await packDisponible(tx, pointVenteId))) {
+        throw new ErreurMetier("Ce client a déjà acheté : le pack de référencement n'est plus disponible.", 409);
+      }
+      const lignesClient = [...lignes, ...forfaits];
       const role = session.role === "SUPERVISEUR" ? "Superviseur" : "Admin";
       const saisiePar = `${role} · ${[session.prenom, session.nom].filter(Boolean).join(" ") || "bureau"}`;
       const sourceDetail = tarifBureau ? `Personnel bureau (−${remiseBureauPct} %) · ${saisiePar}` : saisiePar;
