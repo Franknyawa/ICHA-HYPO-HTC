@@ -3,6 +3,7 @@ import { assurerMontantsConformes } from "@/lib/services/recalcul-prix";
 import { getPaginationParams, buildPaginatedResponse } from "@/lib/pagination";
 import type { Prisma } from "@prisma/client";
 import { debutJour, finJour, jourDouala } from "@/lib/utils/periode";
+import { avecTypeClient } from "@/lib/queries/reassort";
 
 export type StatutCommandeFiltre = "EN_ATTENTE" | "EN_LIVRAISON" | "LIVREE" | "ANNULEE";
 
@@ -130,7 +131,7 @@ export async function listCommandes(params: ListCommandesParams) {
     prisma.commande.count({ where }),
   ]);
 
-  return buildPaginatedResponse(data, total, page, pageSize);
+  return buildPaginatedResponse(await avecTypeClient(data), total, page, pageSize);
 }
 
 /**

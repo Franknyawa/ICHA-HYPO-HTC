@@ -1945,3 +1945,12 @@ ALTER TABLE "commandes_lignes" ADD COLUMN IF NOT EXISTS "forfait" TEXT, ADD COLU
 - Les lignes de forfait sont construites par le serveur (champs `packReferencement` / `quartCarton` de la requête), portent `forfait` + `bonusSachets`, et ne sont jamais recalculées au tarif du carton. La modification d'une commande (PUT) les conserve. Sur les factures et bons : « Pack de référencement » avec « dont N offerts ».
 - **Téléphone** : dans la recherche client du réassort, le superviseur, l'admin et le super admin voient le numéro du vendeur et du patron avec un lien d'appel ; le commercial ne les voit pas. La recherche de la commande au bureau affiche aussi les numéros cliquables.
 - Fichiers : lib/utils/forfaits.ts, lib/services/forfaits.ts, components/ForfaitsEditeur.tsx, app/api/visites, app/api/commandes, documents.
+
+## Badge Nouveau / Réassort et taux de réassort (7 décembre 2026)
+- Aucun changement de base de données.
+- **Badge** (liste des commandes) : « Nouveau » (vert) si c'est la première commande non annulée du client, « Réassort » (bleu) si le client en avait déjà une avant. Pas de badge pour CLIENT DIVERS. Une commande annulée ne compte pas : si la première est annulée, la suivante redevient « Nouveau ». Ordre = date de commande, puis date de création.
+- **Tableau de bord** (admin et super admin seulement), section « Réassort des clients », période 7 jours / 30 jours (défaut) / Tout :
+  - Réassort général = commandes de réassort / commandes (hors annulées, hors client divers).
+  - Taux de réassort des anciens clients = clients qui ont passé au moins une commande de réassort sur la période / clients ayant déjà acheté (au moins une commande jusqu'à la fin de la période).
+  - Tableau par commercial (commandes, nouveaux, réassorts, % réassort, clients qui recommandent).
+- Fichiers : lib/utils/reassort.ts, lib/queries/reassort.ts, components/admin/ReassortSection.tsx, lib/queries/commandes.ts, app/(admin)/admin/commandes/page.tsx, dashboard.

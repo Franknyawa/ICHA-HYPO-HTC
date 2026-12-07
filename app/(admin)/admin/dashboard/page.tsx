@@ -13,6 +13,7 @@ import { debutJour, finJour, jourDouala } from "@/lib/utils/periode";
 import { Suspense } from "react";
 import { peutAcceder } from "@/lib/auth/permissions";
 import { TerritoiresSection, TerritoiresSkeleton } from "@/components/admin/TerritoiresSection";
+import { ReassortSection, ReassortSkeleton } from "@/components/admin/ReassortSection";
 import { DashboardView } from "@/components/admin/DashboardView";
 import { CartonsParJourSection, CartonsParJourSkeleton } from "@/components/admin/CartonsParJourSection";
 import { VentesParProduitSection, VentesParProduitSkeleton } from "@/components/admin/VentesParProduitSection";
@@ -22,7 +23,7 @@ import { VentesParProduitSection, VentesParProduitSkeleton } from "@/components/
 // une page admin ne doit de toute façon jamais servir de données figées).
 export const dynamic = "force-dynamic";
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({ searchParams }: { searchParams: { reassort?: string } }) {
   const session = await requireAdminPage("dashboard");
   const jour = jourDouala();
   // Deux lots de requêtes en parallèle plutôt qu'un seul gros : reste sous le
@@ -69,6 +70,13 @@ export default async function AdminDashboardPage() {
         <Suspense fallback={<CartonsParJourSkeleton />}>
           <CartonsParJourSection />
         </Suspense>
+      }
+      reassortSlot={
+        session.role === "ADMIN" || session.role === "SUPER_ADMIN" ? (
+          <Suspense fallback={<ReassortSkeleton />}>
+            <ReassortSection periodeId={searchParams.reassort} />
+          </Suspense>
+        ) : null
       }
       ventesSlot={
         <Suspense fallback={<VentesParProduitSkeleton />}>

@@ -52,6 +52,7 @@ export function DashboardView({
   parVendeur,
   observations,
   ventesSlot,
+  reassortSlot,
   cartonsJourSlot,
   territoiresSlot,
   peutCaisse = true,
@@ -70,6 +71,8 @@ export function DashboardView({
   parVendeur: { nom: string; montant: number }[];
   observations: React.ComponentProps<typeof ObservationsTerrain>["observations"];
   ventesSlot: ReactNode;
+  /** Réassort des clients (admin et super admin seulement) : null pour les autres rôles. */
+  reassortSlot?: ReactNode;
   cartonsJourSlot: ReactNode;
   territoiresSlot: ReactNode;
   peutCaisse?: boolean;
@@ -315,6 +318,7 @@ export function DashboardView({
 
         {/* Ventes par produit : chargé en streaming */}
         <section>{ventesSlot}</section>
+        {reassortSlot ? <section>{reassortSlot}</section> : null}
 
         {/* Objectifs par région et par ville */}
         <section>

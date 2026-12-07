@@ -228,8 +228,14 @@ export default async function CommandesPage({
                             <CalendarClock size={11} /> {dansJours === 1 ? "Demain" : `Dans ${dansJours} jours`}
                           </p>
                         )}
-                        <p className="font-semibold text-slate-800 dark:text-slate-100">
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold text-slate-800 dark:text-slate-100">
                           {c.client?.nom ?? c.pointVente.nom}
+                          {c.typeClient === "NOUVEAU" && (
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">Nouveau</span>
+                          )}
+                          {c.typeClient === "REASSORT" && (
+                            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">Réassort</span>
+                          )}
                         </p>
                         {c.saisiePar && (
                           <p className="mt-0.5 flex w-fit items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
