@@ -10,6 +10,13 @@ const PERIODES = [
   { id: "tout", label: "Tout" },
 ] as const;
 
+// Ordre d'affichage des sections par rôle.
+const GROUPES = [
+  { titre: "Commerciaux terrain", roles: ["COMMERCIAL"] },
+  { titre: "Superviseurs", roles: ["SUPERVISEUR"] },
+  { titre: "Administrateurs", roles: ["ADMIN", "SUPER_ADMIN"] },
+] as const;
+
 const pct = (n: number) => `${String(n).replace(".", ",")} %`;
 
 function Carte({ titre, valeur, sous }: { titre: string; valeur: string; sous: string }) {
@@ -64,36 +71,45 @@ export async function ReassortSection({ periodeId, semaine }: { periodeId?: stri
         />
       </div>
 
-      {parCommercial.length > 0 && (
-        <div className="mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-100 dark:bg-slate-900 dark:ring-slate-800">
-          <table className="w-full min-w-[520px] text-sm">
-            <thead className="text-[11px] uppercase tracking-wide text-slate-400">
-              <tr>
-                <th className="px-2.5 py-2.5 text-left font-semibold">Commercial</th>
-                <th className={th}>Commandes</th>
-                <th className={th}>Nouveaux</th>
-                <th className={th}>Réassorts</th>
-                <th className={th}>% réassort</th>
-                <th className={th}>Clients qui recommandent</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {parCommercial.map((c) => (
-                <tr key={c.commercialId}>
-                  <td className="px-2.5 py-2.5 font-medium text-slate-800 dark:text-slate-100">{c.nom}</td>
-                  <td className={td}>{c.commandes}</td>
-                  <td className={td}>{c.nouveaux}</td>
-                  <td className={td}>{c.reassorts}</td>
-                  <td className={`${td} font-semibold`}>{pct(c.pctReassort)}</td>
-                  <td className={td}>
-                    {c.clientsReassortis} / {c.clientsAcheteurs} <span className="text-slate-400">({pct(c.tauxClients)})</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {GROUPES.map((g) => {
+        const lignes = parCommercial.filter((c) => (g.roles as readonly string[]).includes(c.role));
+        if (lignes.length === 0) return null;
+        return (
+          <div key={g.titre} className="mt-3">
+            <h3 className="mb-1.5 px-1 text-xs font-bold text-slate-700 dark:text-slate-200">
+              {g.titre} <span className="font-medium text-slate-400">({lignes.length})</span>
+            </h3>
+            <div className="overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-100 dark:bg-slate-900 dark:ring-slate-800">
+              <table className="w-full min-w-[520px] text-sm">
+                <thead className="text-[11px] uppercase tracking-wide text-slate-400">
+                  <tr>
+                    <th className="px-2.5 py-2.5 text-left font-semibold">Nom</th>
+                    <th className={th}>Commandes</th>
+                    <th className={th}>Nouveaux</th>
+                    <th className={th}>Réassorts</th>
+                    <th className={th}>% réassort</th>
+                    <th className={th}>Clients qui recommandent</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {lignes.map((c) => (
+                    <tr key={c.commercialId}>
+                      <td className="px-2.5 py-2.5 font-medium text-slate-800 dark:text-slate-100">{c.nom}</td>
+                      <td className={td}>{c.commandes}</td>
+                      <td className={td}>{c.nouveaux}</td>
+                      <td className={td}>{c.reassorts}</td>
+                      <td className={`${td} font-semibold`}>{pct(c.pctReassort)}</td>
+                      <td className={td}>
+                        {c.clientsReassortis} / {c.clientsAcheteurs} <span className="text-slate-400">({pct(c.tauxClients)})</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })}
       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
         Commandes non annulées, client divers exclu. Période : {periode.libelle}.
       </p>

@@ -32,12 +32,13 @@ export async function getStatsReassort(debut: Date | null, fin: Date | null) {
     select: { id: true, pointVenteId: true, commercialId: true, dateCommande: true, createdAt: true },
   });
   const stats = calculerReassort(rows, debut, fin);
-  const users = await prisma.user.findMany({ where: { id: { in: stats.parCommercial.map((c) => c.commercialId) } }, select: { id: true, prenom: true, nom: true } });
+  const users = await prisma.user.findMany({ where: { id: { in: stats.parCommercial.map((c) => c.commercialId) } }, select: { id: true, prenom: true, nom: true, role: true } });
   const nom = new Map(users.map((u) => [u.id, `${u.prenom} ${u.nom}`.trim()]));
+  const role = new Map(users.map((u) => [u.id, u.role as string]));
   return {
     global: stats.global,
     parCommercial: stats.parCommercial
-      .map((c) => ({ ...c, nom: nom.get(c.commercialId) ?? "—" }))
+      .map((c) => ({ ...c, nom: nom.get(c.commercialId) ?? "—", role: role.get(c.commercialId) ?? "COMMERCIAL" }))
       .sort((a, b) => b.commandes - a.commandes || a.nom.localeCompare(b.nom)),
   };
 }
