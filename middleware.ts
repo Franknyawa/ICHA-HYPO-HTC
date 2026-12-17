@@ -42,7 +42,9 @@ export async function middleware(req: NextRequest) {
 
   if (!session) {
     const loginUrl = new URL("/login", req.url);
-    loginUrl.searchParams.set("from", pathname);
+    loginUrl.searchParams.set("from", pathname + req.nextUrl.search);
+    // Un cookie était présent mais n'est plus valide : on le dit (« ta session a expiré »).
+    if (token) loginUrl.searchParams.set("expired", "1");
     return NextResponse.redirect(loginUrl);
   }
 

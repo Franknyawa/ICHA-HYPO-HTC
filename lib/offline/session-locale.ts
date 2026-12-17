@@ -24,9 +24,16 @@ export async function viderDonneesSession() {
 }
 
 /** Envoie l'utilisateur à la page de connexion après avoir vidé ses données locales. */
+let sortieEnCours = false;
 export async function quitterSessionExpiree() {
+  if (sortieEnCours) return;
+  sortieEnCours = true;
   await viderDonneesSession();
   if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-    window.location.replace("/login?expired=1");
+    // `from` : après la reconnexion, retour sur la page où il était.
+    const from = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.replace(`/login?expired=1&from=${from}`);
+  } else {
+    sortieEnCours = false;
   }
 }

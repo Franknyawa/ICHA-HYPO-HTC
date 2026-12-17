@@ -4,6 +4,7 @@ import { getStatsReassort } from "@/lib/queries/reassort";
 import { resoudrePeriode } from "@/lib/utils/periode";
 
 const PERIODES = [
+  { id: "3j", label: "3 jours" },
   { id: "7j", label: "7 jours" },
   { id: "30j", label: "30 jours" },
   { id: "tout", label: "Tout" },
@@ -22,8 +23,8 @@ function Carte({ titre, valeur, sous }: { titre: string; valeur: string; sous: s
 }
 
 /** Réassort : % général de commandes de réassort et taux de réassort des clients qui ont déjà acheté. Admin / super admin. */
-export async function ReassortSection({ periodeId }: { periodeId?: string }) {
-  const periode = resoudrePeriode({ periode: periodeId && ["7j", "30j", "tout"].includes(periodeId) ? periodeId : "30j" });
+export async function ReassortSection({ periodeId, semaine }: { periodeId?: string; semaine?: string }) {
+  const periode = resoudrePeriode({ periode: periodeId && ["3j", "7j", "30j", "tout"].includes(periodeId) ? periodeId : "30j" });
   const { global, parCommercial } = await getStatsReassort(periode.debut, periode.fin);
   const th = "px-2.5 py-2.5 text-right font-semibold";
   const td = "px-2.5 py-2.5 text-right tabular-nums";
@@ -38,7 +39,7 @@ export async function ReassortSection({ periodeId }: { periodeId?: string }) {
           {PERIODES.map((p) => (
             <Link
               key={p.id}
-              href={`/admin/dashboard?reassort=${p.id}`}
+              href={`/admin/dashboard?reassort=${p.id}${semaine ? `&semaine=${semaine}` : ""}`}
               scroll={false}
               className={`rounded-full px-3 py-1 text-xs font-semibold ${
                 periode.id === p.id ? "bg-[#1e3a8a] text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"

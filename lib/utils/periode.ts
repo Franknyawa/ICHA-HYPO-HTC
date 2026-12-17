@@ -3,7 +3,7 @@
 
 const DECALAGE_MS = 60 * 60 * 1000;
 
-export type PeriodeId = "aujourdhui" | "hier" | "7j" | "30j" | "tout" | "perso";
+export type PeriodeId = "aujourdhui" | "hier" | "3j" | "7j" | "30j" | "tout" | "perso";
 
 export const PERIODES_CAISSE: { id: PeriodeId; label: string }[] = [
   { id: "aujourdhui", label: "Aujourd'hui" },
@@ -31,6 +31,12 @@ export function ajouterJours(jour: string, n: number): string {
   return new Date(new Date(`${jour}T00:00:00.000Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
 }
 
+/** Lundi de la semaine (lundi-dimanche) qui contient `jour` (AAAA-MM-JJ). */
+export function lundiDe(jour: string): string {
+  const dow = new Date(`${jour}T00:00:00.000Z`).getUTCDay(); // 0 = dimanche
+  return ajouterJours(jour, -((dow + 6) % 7));
+}
+
 const FORMAT_JOUR = /^\d{4}-\d{2}-\d{2}$/;
 
 export function resoudrePeriode(params: { periode?: string; du?: string; au?: string }): {
@@ -53,6 +59,9 @@ export function resoudrePeriode(params: { periode?: string; du?: string; au?: st
     if (au < du) [du, au] = [au, du];
   } else if (id === "hier") {
     du = au = ajouterJours(aujourdhui, -1);
+  } else if (id === "3j") {
+    du = ajouterJours(aujourdhui, -2);
+    au = aujourdhui;
   } else if (id === "7j") {
     du = ajouterJours(aujourdhui, -6);
     au = aujourdhui;

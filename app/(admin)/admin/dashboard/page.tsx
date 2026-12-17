@@ -14,6 +14,7 @@ import { Suspense } from "react";
 import { peutAcceder } from "@/lib/auth/permissions";
 import { TerritoiresSection, TerritoiresSkeleton } from "@/components/admin/TerritoiresSection";
 import { ReassortSection, ReassortSkeleton } from "@/components/admin/ReassortSection";
+import { MeilleursQuartiersSection, MeilleursQuartiersSkeleton } from "@/components/admin/MeilleursQuartiersSection";
 import { DashboardView } from "@/components/admin/DashboardView";
 import { CartonsParJourSection, CartonsParJourSkeleton } from "@/components/admin/CartonsParJourSection";
 import { VentesParProduitSection, VentesParProduitSkeleton } from "@/components/admin/VentesParProduitSection";
@@ -23,7 +24,7 @@ import { VentesParProduitSection, VentesParProduitSkeleton } from "@/components/
 // une page admin ne doit de toute façon jamais servir de données figées).
 export const dynamic = "force-dynamic";
 
-export default async function AdminDashboardPage({ searchParams }: { searchParams: { reassort?: string } }) {
+export default async function AdminDashboardPage({ searchParams }: { searchParams: { reassort?: string; semaine?: string } }) {
   const session = await requireAdminPage("dashboard");
   const jour = jourDouala();
   // Deux lots de requêtes en parallèle plutôt qu'un seul gros : reste sous le
@@ -74,9 +75,14 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       reassortSlot={
         session.role === "ADMIN" || session.role === "SUPER_ADMIN" ? (
           <Suspense fallback={<ReassortSkeleton />}>
-            <ReassortSection periodeId={searchParams.reassort} />
+            <ReassortSection periodeId={searchParams.reassort} semaine={searchParams.semaine} />
           </Suspense>
         ) : null
+      }
+      quartiersSlot={
+        <Suspense fallback={<MeilleursQuartiersSkeleton />}>
+          <MeilleursQuartiersSection semaine={searchParams.semaine} reassort={searchParams.reassort} />
+        </Suspense>
       }
       ventesSlot={
         <Suspense fallback={<VentesParProduitSkeleton />}>

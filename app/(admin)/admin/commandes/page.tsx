@@ -89,7 +89,7 @@ export default async function CommandesPage({
     vueAvenir
       ? listCommandes({ pageSize: 100, statut, ...filtresSansStatut, livraison: "avenir" })
       : compterCommandes({ statut, ...filtresSansStatut, livraison: "avenir" }),
-    countCommandesParStatut(filtresSansStatut),
+    countCommandesParStatut({ ...filtresSansStatut, livraison: vueAvenir ? "avenir" : "courantes" }),
     listerVilles(),
     prisma.user.findMany({
       where: { role: "COMMERCIAL" },
@@ -128,8 +128,30 @@ export default async function CommandesPage({
             <Plus size={15} /> Nouvelle commande
           </Link>
         )}
-        {/* Bouton « Livraisons à venir » (couleur à part) / retour */}
-        <div className="mb-4">
+        {/* Pastilles de filtre rapide par statut + bouton « Livraisons à venir » (à droite) / retour */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={`/admin/commandes?${buildQuery({ ...filtresSansStatut, search: undefined, q, vue: vueAvenir ? "avenir" : undefined })}`}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+              !statut ? "bg-brand text-white" : "bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 ring-1 ring-slate-200 dark:ring-slate-700"
+            }`}
+          >
+            Toutes ({totalToutStatut})
+          </Link>
+          {(Object.keys(CONFIG_STATUT) as StatutCommandeFiltre[]).map((s) => (
+            <Link
+              key={s}
+              href={`/admin/commandes?${buildQuery({ ...filtresSansStatut, search: undefined, q, statut: s, vue: vueAvenir ? "avenir" : undefined })}`}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                statut === s ? "bg-brand text-white" : "bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 ring-1 ring-slate-200 dark:ring-slate-700"
+              }`}
+            >
+              {CONFIG_STATUT[s].label} ({parStatut[s]})
+            </Link>
+          ))}
+        </div>
+        <div className="ml-auto">
           {vueAvenir ? (
             <Link
               href={`/admin/commandes?${buildQuery({ ...filtresSansStatut, search: undefined, q })}`}
@@ -148,32 +170,11 @@ export default async function CommandesPage({
             </Link>
           )}
         </div>
-
-        {/* Pastilles de filtre rapide par statut */}
-        <div className="mb-4 flex flex-wrap gap-2">
-          <Link
-            href={`/admin/commandes?${buildQuery({ ...filtresSansStatut, search: undefined, q })}`}
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-              !statut ? "bg-brand text-white" : "bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 ring-1 ring-slate-200 dark:ring-slate-700"
-            }`}
-          >
-            Toutes ({totalToutStatut})
-          </Link>
-          {(Object.keys(CONFIG_STATUT) as StatutCommandeFiltre[]).map((s) => (
-            <Link
-              key={s}
-              href={`/admin/commandes?${buildQuery({ ...filtresSansStatut, search: undefined, q, statut: s })}`}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                statut === s ? "bg-brand text-white" : "bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 ring-1 ring-slate-200 dark:ring-slate-700"
-              }`}
-            >
-              {CONFIG_STATUT[s].label} ({parStatut[s]})
-            </Link>
-          ))}
         </div>
 
         {/* Filtres */}
         <form className="mb-4 grid grid-cols-2 gap-2 rounded-2xl bg-white dark:bg-slate-900 p-4 shadow-sm ring-1 ring-slate-100 dark:ring-slate-800 md:grid-cols-5" action="/admin/commandes">
+          {vueAvenir && <input type="hidden" name="vue" value="avenir" />}
           <div className="relative col-span-2 md:col-span-5">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input type="search" name="q" defaultValue={q} placeholder="Rechercher : point de vente, interlocuteur, téléphone, quartier, commercial" className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />

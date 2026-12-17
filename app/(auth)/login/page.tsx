@@ -14,6 +14,22 @@ const FAMILLES = [
   { Icon: IconEpicerie, label: "Épicerie" },
 ];
 
+/** Après une session expirée : retour sur la page d'origine (`from`), seulement dans le même espace (admin / terrain). */
+function pageDeRetour(accueil: string): string {
+  try {
+    const from = new URLSearchParams(window.location.search).get("from");
+    if (!from || !from.startsWith("/") || from.startsWith("//") || from.startsWith("/login")) return accueil;
+    const admin = (p: string) => p === "/admin" || p.startsWith("/admin/");
+    const terrain = (p: string) => ["/dashboard", "/visites", "/historique", "/profil"].some((r) => p === r || p.startsWith(`${r}/`) || p.startsWith(`${r}?`));
+    const chemin = from.split("?")[0];
+    if (admin(accueil) && admin(chemin)) return from;
+    if (!admin(accueil) && terrain(chemin)) return from;
+  } catch {
+    /* adresse illisible : accueil */
+  }
+  return accueil;
+}
+
 export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -53,7 +69,7 @@ export default function LoginPage() {
       // Navigation complète : le cookie de session est pris en compte à coup sûr (pas de page « en cache »
       // qui renverrait vers la connexion), et on garde le bouton occupé jusqu'au changement de page.
       redirige = true;
-      window.location.assign(data.redirectTo);
+      window.location.assign(pageDeRetour(data.redirectTo));
     } catch (e) {
       setError(
         (e as Error)?.name === "AbortError"

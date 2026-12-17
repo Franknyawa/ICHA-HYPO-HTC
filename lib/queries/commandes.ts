@@ -18,7 +18,7 @@ export type ListCommandesParams = {
   binomeId?: string;
   dateFrom?: string;
   dateTo?: string;
-  /** « avenir » : livraisons prévues après aujourd'hui (à traiter ou en livraison) ; « courantes » : tout le reste. */
+  /** « avenir » : livraisons prévues après aujourd'hui (à traiter ou en livraison) ; « courantes » : tout le reste (sans les livraisons à venir). */
   livraison?: "avenir" | "courantes";
   /** Recherche : point de vente, interlocuteur, téléphone, commercial. */
   search?: string;
@@ -61,27 +61,34 @@ function filtreCommerciaux(ids?: string[]): Prisma.CommandeWhereInput[] {
   return [{ OR: [{ commercialId: { in: ids } }, { origines: { some: { commercialId: { in: ids } } } }] }];
 }
 
+/**
+ * Filtre « livraison » : `avenir` = livraison prévue après aujourd'hui pour une commande pas encore partie ;
+ * `courantes` = tout le reste. Une commande dont la livraison est à venir n'apparaît JAMAIS dans `courantes`,
+ * même si elle a été prise aujourd'hui : elle ne rejoint les commandes du jour que le jour de sa livraison.
+ */
+function filtreLivraison(livraison?: "avenir" | "courantes"): Prisma.CommandeWhereInput[] {
+  if (livraison === "avenir") {
+    return [{ dateLivraisonPrevue: { gt: finJour(jourDouala()) }, statut: { in: ["EN_ATTENTE", "EN_LIVRAISON"] } }];
+  }
+  if (livraison === "courantes") {
+    // Écrit en positif (un NOT(...) renvoie NULL, donc masque la ligne, quand dateLivraisonPrevue est vide).
+    return [
+      {
+        OR: [
+          { dateLivraisonPrevue: null },
+          { dateLivraisonPrevue: { lte: finJour(jourDouala()) } },
+          { statut: { notIn: ["EN_ATTENTE", "EN_LIVRAISON"] } },
+        ],
+      },
+    ];
+  }
+  return [];
+}
+
 function construireWhere(params: ListCommandesParams, ids?: string[]): Prisma.CommandeWhereInput {
-  // Livraison prévue un autre jour que le jour même, pour une commande pas encore partie.
-  // Dans la liste principale, une commande prise AUJOURD'HUI reste toujours visible (même avec une livraison future).
-  const aVenir: Prisma.CommandeWhereInput = {
-    dateLivraisonPrevue: { gt: finJour(jourDouala()) },
-    statut: { in: ["EN_ATTENTE", "EN_LIVRAISON"] },
-  };
   return {
     archivedAt: null,
-    AND: [...filtresRecherche(params), ...filtreCommerciaux(ids), ...(params.livraison === "avenir" ? [aVenir] : [])],
-    // Écrit en positif (un NOT(...) renvoie NULL, donc masque la ligne, quand dateLivraisonPrevue est vide).
-    ...(params.livraison === "courantes"
-      ? {
-          OR: [
-            { dateCommande: { gte: debutJour(jourDouala()) } },
-            { dateLivraisonPrevue: null },
-            { dateLivraisonPrevue: { lte: finJour(jourDouala()) } },
-            { statut: { notIn: ["EN_ATTENTE", "EN_LIVRAISON"] } },
-          ],
-        }
-      : {}),
+    AND: [...filtresRecherche(params), ...filtreCommerciaux(ids), ...filtreLivraison(params.livraison)],
     ...(params.statut ? { statut: params.statut } : params.statuts ? { statut: { in: params.statuts } } : {}),
     ...(params.villeId ? { pointVente: { villeId: params.villeId } } : {}),
     ...(params.dateFrom || params.dateTo
@@ -145,7 +152,7 @@ export async function countCommandesParStatut(
   await assurerMontantsConformes();
   const where: Prisma.CommandeWhereInput = {
     archivedAt: null,
-    AND: [...filtresRecherche(params), ...filtreCommerciaux(await porteeCommerciaux(params))],
+    AND: [...filtresRecherche(params), ...filtreCommerciaux(await porteeCommerciaux(params)), ...filtreLivraison(params.livraison)],
     ...(params.villeId ? { pointVente: { villeId: params.villeId } } : {}),
     ...(params.dateFrom || params.dateTo
       ? {
