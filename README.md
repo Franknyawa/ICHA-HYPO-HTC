@@ -1963,3 +1963,5 @@ ALTER TABLE "commandes_lignes" ADD COLUMN IF NOT EXISTS "forfait" TEXT, ADD COLU
 - **Session expirée** : `SessionGuard` est maintenant aussi monté dans l'admin. Il contrôle la session toutes les minutes, au retour sur l'onglet, à la réouverture depuis le cache et à la reconnexion réseau, et tout appel `/api/*` qui reçoit un 401 renvoie à l'écran de connexion (message « Ta session a expiré »). Sans réseau, jamais de déconnexion. Après connexion, retour sur la page d'origine (`from`), dans le même espace seulement. Les visites en attente d'envoi sont conservées.
 
 - **Réassort par rôle (17 déc.)** : le tableau détaillé de la section « Réassort des clients » est découpé en sections « Commerciaux terrain », « Superviseurs » et « Administrateurs » (admin + super admin). Une section sans personne n'est pas affichée.
+
+- **Login (18 déc.)** : le message « Ta session a expiré » est maintenant lisible (texte ambre foncé sur fond ambre clair, version sombre incluse).

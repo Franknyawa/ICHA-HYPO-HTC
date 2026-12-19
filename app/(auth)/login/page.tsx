@@ -198,7 +198,7 @@ export default function LoginPage() {
           </div>
 
           {expiree && !error && (
-            <div role="status" className="rounded-xl border border-amber-300/40 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+            <div role="status" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
               Ta session a expiré. Reconnecte-toi : les saisies non envoyées partiront automatiquement.
             </div>
           )}
